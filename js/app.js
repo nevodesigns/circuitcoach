@@ -1,4 +1,4 @@
-/* app.js — Tier 1 shell: parts bin, placement, power cycle, serial log.
+/* app.js — the shell: parts bin, placement, power cycle, serial log.
    Session state (attempts, fault history, time on task) is tracked here
    already so the adaptive tutor can read it without a rewrite later. */
 (function (global) {
@@ -7,12 +7,14 @@
   var board = CC.board;
   var circuit = CC.circuit;
 
-  var WIRE_COLOURS = ['#C08552', '#E8A33D', '#7C8983', '#3E6F5E', '#EDEAE2'];
+  var WIRE_COLOURS = ['#C08552', '#E8A33D', '#7C8983', '#5E9C86', '#EDEAE2'];
   var TOOL_HINT = {
     led: ['pick the ANODE hole (long leg, current in)', 'pick the CATHODE hole (flat side)'],
     resistor: ['pick the first hole', 'pick the second hole'],
-    wire: ['pick the first hole', 'pick the second hole']
+    wire: ['pick the first hole', 'pick the second hole'],
+    button: ['pick the first contact', 'pick the second contact']
   };
+  var PART_TYPES = ['led', 'resistor', 'button', 'wire'];
 
   var state = {
     tierIndex: 0,
@@ -26,6 +28,7 @@
     pending: null,
     wireColour: 0,
     energised: false,
+    buttonPressed: false,
     solved: false,
     result: null,
     damaged: {},
@@ -53,10 +56,11 @@
     return state.components.filter(function (c) { return c.a === hole || c.b === hole; });
   }
   function counts() {
-    var out = { led: 0, resistor: 0, wire: 0 };
+    var out = { led: 0, resistor: 0, wire: 0, button: 0 };
     state.components.forEach(function (c) { out[c.type]++; });
     return out;
   }
+  function isLogic() { return !!(state.challenge && state.challenge.rules.logic); }
   function snapshot() {
     state.undo.push(state.components.map(function (c) {
       return { id: c.id, type: c.type, a: c.a, b: c.b, ohms: c.ohms, colour: c.colour };
@@ -163,6 +167,23 @@
     return out;
   }
 
+  function renderButton(c, cls) {
+    var p1 = board.pos(c.a), p2 = board.pos(c.b);
+    var m = midAngle(p1, p2);
+    var down = state.buttonPressed;
+    var out = '<g class="cmp button ' + cls + (down ? ' pressed' : '') +
+      '" data-cmp="' + c.id + '">';
+    out += '<line class="leg" x1="' + p1.x + '" y1="' + p1.y + '" x2="' + p2.x +
+      '" y2="' + p2.y + '"/>';
+    out += '<g transform="translate(' + m.x.toFixed(1) + ',' + m.y.toFixed(1) +
+      ') rotate(' + m.deg.toFixed(1) + ')">';
+    out += '<rect class="btn-body" x="-13" y="-12" width="26" height="24" rx="3"/>';
+    out += '<circle class="btn-cap" r="' + (down ? 5.6 : 7.4) + '"/>';
+    if (!down) out += '<circle class="btn-ring" r="9.4"/>';
+    out += '</g></g>';
+    return out;
+  }
+
   function renderWire(c, cls) {
     var p1 = board.pos(c.a), p2 = board.pos(c.b);
     var colour = WIRE_COLOURS[c.colour % WIRE_COLOURS.length];
@@ -182,7 +203,7 @@
     var litId = state.energised && res ? res.litLed : null;
     var drive = res && res.metrics ? (res.metrics.drive || 0) : 0;
 
-    var order = { wire: 0, resistor: 1, led: 2 };
+    var order = { wire: 0, resistor: 1, button: 2, led: 3 };
     var sorted = state.components.slice().sort(function (a, b) {
       return order[a.type] - order[b.type];
     });
@@ -192,6 +213,7 @@
       if (state.damaged[c.id]) cls += ' damaged';
       if (c.type === 'wire') return renderWire(c, cls);
       if (c.type === 'resistor') return renderResistor(c, cls);
+      if (c.type === 'button') return renderButton(c, cls);
       return renderLed(c, cls, c.id === litId, drive);
     }).join('');
   }
@@ -251,7 +273,7 @@
       'ro-i': live ? circuit.fmtA(m.current) : '0.00 mA',
       'ro-vled': live ? (m.vled < 0 ? '−' + Math.abs(m.vled).toFixed(2) : m.vled.toFixed(2)) + ' V' : '0.00 V',
       'ro-vr': live ? m.vres.toFixed(2) + ' V' : '0.00 V',
-      'ro-r': (m.ohms ? m.ohms : 0) + ' Ω',
+      'ro-r': circuit.fmtOhms(m.ohms || 0),
       'ro-p': live ? circuit.fmtW(m.power) : '0.0 mW'
     };
     Object.keys(vals).forEach(function (k) { $(k).textContent = vals[k]; });
@@ -282,7 +304,14 @@
       'Resistor seated': c.resistor > 0,
       'SRC+ tied to the board': attach('SRC+').length > 0,
       'SRC− tied to the board': attach('SRC-').length > 0,
-      'LED straddles the centre channel': straddles
+      'LED straddles the centre channel': straddles,
+      'Button seated': c.button > 0,
+      /* the limiter ships at 220; anything in kilohms is the pull the
+         learner fitted */
+      'Pull resistor seated': state.components.some(function (x) {
+        return x.type === 'resistor' && x.ohms >= 1000;
+      }),
+      'IN tied to the logic block': attach('IN').length > 0
     };
     return ch.objectives.map(function (label) {
       return { label: label, done: !!map[label] };
@@ -306,8 +335,10 @@
   }
 
   function renderBin() {
-    ['led', 'resistor', 'wire'].forEach(function (type) {
+    PART_TYPES.forEach(function (type) {
       var btn = el.tools[type];
+      btn.hidden = state.challenge.bin[type] == null;
+      if (btn.hidden) return;
       var left = remaining(type);
       btn.querySelector('.part-count').textContent = left === Infinity ? '∞' : left;
       btn.classList.toggle('empty', left <= 0);
@@ -359,18 +390,50 @@
     $('part-led-sub').textContent = state.device.label + ' · Vf ' + state.device.vf.toFixed(2) + ' V';
     $('part-res-sub').textContent = ch.resistorChoices
       ? (state.resistorValue == null ? 'pick a value from stock' : state.resistorValue + ' Ω · ±5%')
-      : ch.resistorOhms + ' Ω · ±5%';
+      : circuit.fmtOhms(ch.resistorOhms) + ' · ' + (ch.resistorNote || '±5%');
   }
 
   function renderSpec() {
     var ch = state.challenge;
     var band = ch.rules && ch.rules.drive;
+    var logic = ch.rules && ch.rules.logic;
     $('sp-vcc').textContent = ch.supply.toFixed(2) + ' V';
     $('sp-vf').textContent = state.device.vf.toFixed(2) + ' V';
     $('sp-imax').textContent = (state.device.imax * 1000).toFixed(0) + ' mA';
     $('sp-band-row').hidden = !band;
-    $('spec').classList.toggle('no-band', !band);
+    $('sp-cond-row').hidden = !logic;
     if (band) $('sp-band').textContent = (band.min * 100).toFixed(0) + '–100%';
+    if (logic) {
+      $('sp-cond').textContent = 'LED ON while ' +
+        (logic.on === 'pressed' ? 'HELD' : 'RELEASED');
+    }
+  }
+
+  /* ---- digital input --------------------------------------------------- */
+
+  function renderHold() {
+    var down = state.buttonPressed;
+    el.hold.setAttribute('aria-pressed', String(down));
+    el.hold.classList.toggle('on', down);
+    el.hold.querySelector('.btn-label').textContent = down ? 'RELEASE BUTTON' : 'PRESS BUTTON';
+    $('ro-btn').textContent = down ? 'HELD' : 'RELEASED';
+  }
+
+  function toggleHold() {
+    if (!isLogic()) return;
+    state.buttonPressed = !state.buttonPressed;
+    log('BLD', 'button ' + (state.buttonPressed ? 'held' : 'released'));
+    renderHold();
+    /* the level moves with the button, so re-read rather than invalidate */
+    if (state.energised) evaluate(false);
+    else { renderComponents(); updateProbe(null); }
+  }
+
+  function setLogicReadout(res) {
+    var lg = res && res.logic;
+    $('ro-in').textContent = lg ? lg.in : '—';
+    $('ro-out').textContent = lg ? lg.out : '—';
+    $('mcu-lamp').classList.toggle('on', !!(lg && lg.out === 'HIGH'));
   }
 
   /* ---- tier / variant progress ---------------------------------------- */
@@ -431,7 +494,7 @@
   function canSeat(type, holeId) {
     var h = board.HOLES[holeId];
     if (!h) return false;
-    if (h.row === 'SRC' && type !== 'wire') return false;
+    if ((h.row === 'SRC' || h.row === 'MCU') && type !== 'wire') return false;
     return true;
   }
 
@@ -491,13 +554,15 @@
     if (state.tool === 'remove') { removeAt(holeId); return; }
 
     if (!state.tool) {
-      var led = attach(holeId).filter(function (c) { return c.type === 'led'; })[0];
-      if (led) flipLed(led.id);
+      var here = attach(holeId);
+      var led = here.filter(function (c) { return c.type === 'led'; })[0];
+      if (led) { flipLed(led.id); return; }
+      if (here.some(function (c) { return c.type === 'button'; })) toggleHold();
       return;
     }
 
     if (!canSeat(state.tool, holeId)) {
-      setStatus('A ' + state.tool + ' leg cannot sit on a supply post — use a jumper.', 'bad');
+      setStatus('A ' + state.tool + ' leg cannot sit on a terminal post — use a jumper.', 'bad');
       return;
     }
 
@@ -533,7 +598,7 @@
 
   function updateProbe(holeId) {
     if (!holeId) { el.probe.textContent = '—'; return; }
-    var uf = circuit.buildNets(state.components);
+    var uf = circuit.buildNets(state.components, state.buttonPressed);
     var names = circuit.nodeNames(state.components, uf);
     var root = uf.find(holeId);
     var name = names[root];
@@ -556,6 +621,7 @@
     el.svg.classList.remove('energised');
     $('psu-lamp').classList.remove('on');
     setReadout({ vcc: 0, current: 0, vled: 0, vres: 0, ohms: 0, power: 0 }, false);
+    setLogicReadout(null);
     el.verdict.className = 'verdict';
     el.verdict.textContent = '';
     renderComponents();
@@ -576,23 +642,31 @@
     el.svg.classList.add('energised');
     $('psu-lamp').classList.add('on');
 
-    var res = circuit.analyze(state.components, state.challenge);
+    evaluate(true);
+  }
+
+  /* Re-read the board under power. Toggling the button re-reads without
+     counting a fresh attempt — it is one build being probed, not two. */
+  function evaluate(isAttempt) {
+    var res = circuit.analyze(state.components, state.challenge,
+      { pressed: state.buttonPressed });
     state.result = res;
     state.damaged = {};
     (res.damaged || []).forEach(function (id) { state.damaged[id] = true; });
 
-    if (!state.solved) state.attempts++;
+    if (isAttempt && !state.solved) state.attempts++;
 
     logRule();
     log('SYS', 'rail energised · ' + state.challenge.supply.toFixed(2) + ' V · attempt ' +
-      n2(state.attempts), 'sys');
+      n2(state.attempts) + (isLogic() ? ' · button ' +
+        (state.buttonPressed ? 'held' : 'released') : ''), 'sys');
 
-    var uf = circuit.buildNets(state.components);
+    var uf = circuit.buildNets(state.components, state.buttonPressed);
     var nodes = {};
     state.components.forEach(function (c) { nodes[uf.find(c.a)] = 1; nodes[uf.find(c.b)] = 1; });
     var c = counts();
     log('NET', 'nodes ' + Object.keys(nodes).length + ' · elements ' + (c.led + c.resistor) +
-      ' · jumpers ' + c.wire);
+      ' · jumpers ' + c.wire + (isLogic() ? ' · buttons ' + c.button : ''));
 
     if (res.ok) {
       log('OK', res.headline, 'ok');
@@ -602,24 +676,28 @@
         log('SYS', 'challenge ' + state.challenge.id + ' complete', 'sys');
       }
       el.verdict.className = 'verdict good';
-      el.verdict.textContent = 'LED EMITTING — ' + state.challenge.id + ' COMPLETE';
+      el.verdict.textContent = (isLogic() ? 'LOGIC VERIFIED — ' : 'LED EMITTING — ') +
+        state.challenge.id + ' COMPLETE';
       el.next.hidden = false;
       el.next.textContent = nextLabel();
       setStatus('Loop closed. ' + res.lines[0], 'good');
     } else {
       log('ERR', res.headline, 'err');
       res.lines.forEach(function (l) { log('', l, 'err-sub'); });
-      state.faults.push({
-        code: res.code, tier: state.challenge.tier,
-        challenge: state.challenge.id, t: Date.now()
-      });
+      if (isAttempt) {
+        state.faults.push({
+          code: res.code, tier: state.challenge.tier,
+          challenge: state.challenge.id, t: Date.now()
+        });
+      }
       el.verdict.className = 'verdict bad';
       el.verdict.textContent = res.headline;
       setStatus(res.headline + (res.litLed ? ' — out of spec.' : ' — LED stays dark.'), 'bad');
-      shake();
+      if (isAttempt) shake();
     }
 
     setReadout(res.metrics || { vcc: 0, current: 0, vled: 0, vres: 0, ohms: 0, power: 0 }, true);
+    setLogicReadout(res);
     setTrace();
     renderComponents();
   }
@@ -661,12 +739,15 @@
     state.startedAt = Date.now();
     state.undo = [];
 
-    /* Start the picker on whatever is already fitted so the strip reflects the
-       board. With nothing fitted, leave it unset rather than defaulting to a
-       value — a pre-selected choice would be seeding an answer. */
+    /* With a stock strip, start on whatever is already fitted so the strip
+       reflects the board, and leave it unset otherwise rather than defaulting
+       to a value — a pre-selected choice would be seeding an answer. Without a
+       strip the challenge names the part outright; a resistor already on the
+       board is scenery (Tier 3's limiter), not the one being placed. */
     var seated = state.components.filter(function (c) { return c.type === 'resistor'; })[0];
-    state.resistorValue = seated ? seated.ohms
-      : (ch.resistorChoices ? null : (ch.resistorOhms || 220));
+    state.resistorValue = ch.resistorChoices
+      ? (seated ? seated.ohms : null)
+      : (ch.resistorOhms || 220);
 
     el.chTitle.textContent = ch.name;
     el.chId.textContent = ch.id;
@@ -680,14 +761,24 @@
     el.svg.classList.remove('energised');
     $('psu-lamp').classList.remove('on');
 
+    state.buttonPressed = false;
+    board.setLogic(isLogic());
+    el.svg.classList.toggle('has-logic', isLogic());
+    el.logicBlock.hidden = !isLogic();
+    el.logicRow.hidden = !isLogic();
     renderProgress();
     renderSpec();
     renderValues();
+    renderHold();
 
     el.log.innerHTML = '';
     log('SYS', 'CircuitCoach · tier ' + ch.tier + ' · ' + ch.id + ' "' + ch.name + '"', 'sys');
     log('SYS', 'supply ' + ch.supply.toFixed(2) + ' V · LED Vf ' + state.device.vf.toFixed(2) +
       ' V · I_max ' + (state.device.imax * 1000).toFixed(0) + ' mA', 'sys');
+    if (isLogic()) {
+      log('SYS', 'logic block OUT = IN · condition: LED on while ' +
+        (ch.rules.logic.on === 'pressed' ? 'held' : 'released'), 'sys');
+    }
     if (ch.rules && ch.rules.drive) {
       log('SYS', 'target band ' + (ch.rules.drive.min * 100).toFixed(0) +
         '–100% of rated drive · stock ' + ch.resistorChoices.join('/') + ' Ω', 'sys');
@@ -779,6 +870,8 @@
     if (k === 'l') setTool('led');
     else if (k === 'r') setTool('resistor');
     else if (k === 'w') setTool('wire');
+    else if (k === 'b' && isLogic()) setTool('button');
+    else if (k === 'h') toggleHold();
     else if (k === 'x') setTool('remove');
     else if (k === 'z' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); undo(); }
     else if (e.key === ' ' && !inHole) { e.preventDefault(); energise(); }
@@ -803,10 +896,14 @@
     el.tierRail = $('tier-rail');
     el.rvals = $('rvals');
     el.stockBlock = $('stock-block');
+    el.logicBlock = $('logic-block');
+    el.logicRow = $('logic-row');
+    el.hold = $('btn-hold');
     el.tools = {
       led: $('tool-led'),
       resistor: $('tool-resistor'),
       wire: $('tool-wire'),
+      button: $('tool-button'),
       remove: $('tool-remove')
     };
 
@@ -844,10 +941,9 @@
       if (state.pending) layers.ghost.innerHTML = '';
     });
 
-    el.tools.led.addEventListener('click', function () { setTool('led'); });
-    el.tools.resistor.addEventListener('click', function () { setTool('resistor'); });
-    el.tools.wire.addEventListener('click', function () { setTool('wire'); });
-    el.tools.remove.addEventListener('click', function () { setTool('remove'); });
+    PART_TYPES.concat(['remove']).forEach(function (type) {
+      el.tools[type].addEventListener('click', function () { setTool(type); });
+    });
     $('btn-clear').addEventListener('click', clearBoard);
     $('btn-undo').addEventListener('click', undo);
     el.power.addEventListener('click', energise);
@@ -864,6 +960,7 @@
       var t = e.target.closest('[data-tier]');
       if (t) loadChallenge(+t.getAttribute('data-tier'), 0);
     });
+    el.hold.addEventListener('click', toggleHold);
     el.rvals.addEventListener('click', function (e) {
       var v = e.target.getAttribute('data-ohms');
       if (v !== null) selectResistor(+v);

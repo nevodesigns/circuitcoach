@@ -274,7 +274,7 @@ button.tier:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
 
 /* ---------- device spec ------------------------------------------------- */
 
-.spec { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--edge-soft); }
+.spec { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--edge-soft); }
 .spec .sp {
   background: var(--pcb);
   padding: 7px 10px;
@@ -296,9 +296,9 @@ button.tier:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
   color: var(--copper);
   white-space: nowrap;
 }
-#sp-band-row b { color: var(--amber); }
-/* with no band to show, I_RATED takes the whole row rather than leaving a gap */
-.spec.no-band #sp-imax-row { grid-column: span 2; }
+#sp-band-row b, #sp-cond-row b { color: var(--amber); }
+/* the three device figures sit one row; a band or condition spans beneath */
+#sp-band-row, .spec .sp.span2 { grid-column: 1 / -1; }
 
 /* ---------- parts bin --------------------------------------------------- */
 
@@ -388,6 +388,35 @@ button.tier:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
   color: var(--pcb-deep);
   font-weight: 600;
 }
+
+/* press-and-hold control for the digital input */
+.btn-hold {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 14px;
+  font-size: 13px;
+  letter-spacing: .1em;
+  border-color: var(--solder);
+}
+.btn-hold .btn-key { font-family: var(--mono); font-size: 10px; opacity: .6; }
+.btn-hold.on {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--pcb-deep);
+}
+.btn-hold.on:hover { background: var(--amber); border-color: var(--amber); color: var(--pcb-deep); }
+.hold-note {
+  margin: 5px 0 9px;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .04em;
+  color: var(--solder);
+}
+
+.pi-cap { fill: #9BA6A0; }
 
 .tool-row { display: flex; gap: 6px; margin-top: 10px; }
 
@@ -535,6 +564,28 @@ button.tier:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
 .cmp.led.lit.cool .led-core { fill: #FFFFFF; }
 .cmp.led.lit.cool.dim .led-dome { fill: #7E97B4; stroke: #A9BFD6; }
 .cmp.led.lit.cool.dim .led-core { fill: #D5E4F5; }
+
+/* momentary button */
+.btn-body { fill: #223F36; stroke: var(--solder); stroke-width: 1.3; }
+.btn-cap { fill: #9BA6A0; stroke: #C6CFC9; stroke-width: 1.2; }
+.btn-ring { fill: none; stroke: var(--edge); stroke-width: 1.2; }
+.cmp.button.pressed .btn-cap { fill: var(--amber); stroke: var(--copper-hi); }
+.cmp.button.pressed .btn-body { stroke: var(--copper); }
+.cmp.button.fault .btn-body { stroke: var(--brick); stroke-width: 2; }
+
+/* logic block */
+#mcu-module, .hole-hit.mcu { display: none; }
+.has-logic #mcu-module, .has-logic .hole-hit.mcu { display: inline; }
+.mcu { fill: var(--pcb-deep); stroke: var(--edge); stroke-width: 1.2; }
+.mcu-post { fill: var(--pcb-lift); stroke: var(--solder); stroke-width: 2; }
+.mcu-rule {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .08em;
+  fill: var(--copper);
+}
+.mcu-lamp { fill: var(--pcb-lift); stroke: var(--edge); stroke-width: 1; }
+.mcu-lamp.on { fill: var(--amber); stroke: var(--amber); }
 
 .cmp.damaged .led-dome { fill: #2A1A18; stroke: var(--brick); }
 .led-crack { stroke: var(--brick); stroke-width: 1.8; stroke-linecap: round; }

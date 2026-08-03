@@ -16,7 +16,8 @@
     pitch: PITCH,
     cols: COLS,
     board: { x: 148, y: 22, w: 588, h: 530 },
-    supply: { x: 14, y: 205, w: 112, h: 164 },
+    supply: { x: 14, y: 150, w: 112, h: 164 },
+    mcu: { x: 14, y: 336, w: 112, h: 130 },
     ravine: { y: 273, h: 28 }
   };
   GEOM.gridX0 = GEOM.board.x + (GEOM.board.w - (COLS - 1) * PITCH) / 2;
@@ -32,9 +33,19 @@
   var RAIL_ROWS = ['TP', 'TN', 'BP', 'BN'];
 
   var SUPPLY = {
-    plus: { id: 'SRC+', x: 134, y: 301 },
-    minus: { id: 'SRC-', x: 134, y: 339 }
+    plus: { id: 'SRC+', x: 134, y: 246 },
+    minus: { id: 'SRC-', x: 134, y: 284 }
   };
+
+  /* Tier 3 logic block. The holes always exist; the module only renders and
+     only joins keyboard navigation when a challenge actually uses it. */
+  var MCU = {
+    in: { id: 'IN', x: 134, y: 400 },
+    out: { id: 'OUT', x: 134, y: 438 }
+  };
+  var logicOn = false;
+  function setLogic(on) { logicOn = !!on; }
+  function dock() { return logicOn ? ['SRC+', 'SRC-', 'IN', 'OUT'] : ['SRC+', 'SRC-']; }
 
   /* Rails skip every 6th column, giving the classic groups of five. */
   function railHasCol(col) { return col % 6 !== 0; }
@@ -73,6 +84,14 @@
     };
     HOLE_LIST.push(HOLES[SUPPLY.plus.id]);
     HOLE_LIST.push(HOLES[SUPPLY.minus.id]);
+
+    [MCU.in, MCU.out].forEach(function (t) {
+      HOLES[t.id] = {
+        id: t.id, row: 'MCU', col: 0, x: t.x, y: t.y,
+        rail: false, half: 'supply', terminal: t.id
+      };
+      HOLE_LIST.push(HOLES[t.id]);
+    });
   })();
 
   function pos(id) { return HOLES[id]; }
@@ -81,6 +100,7 @@
     var h = HOLES[id];
     if (!h) return '??';
     if (h.row === 'SRC') return h.terminal === '+' ? 'SRC+' : 'SRC−';
+    if (h.row === 'MCU') return 'LOGIC ' + h.terminal;
     if (h.row === 'TP') return 'RAIL+ ' + h.col + ' (top)';
     if (h.row === 'TN') return 'RAIL− ' + h.col + ' (top)';
     if (h.row === 'BP') return 'RAIL+ ' + h.col + ' (btm)';
@@ -138,7 +158,7 @@
 
     /* holes */
     HOLE_LIST.forEach(function (h) {
-      if (h.row === 'SRC') return;
+      if (h.row === 'SRC' || h.row === 'MCU') return;
       out.push(holeMarkup(h));
     });
 
@@ -178,13 +198,41 @@
     out.push('<circle class="psu-lamp" id="psu-lamp" cx="' + (s.x + s.w - 14) +
       '" cy="' + (s.y + 15) + '" r="4"/>');
 
+    out.push(buildLogicModule());
+    return out.join('');
+  }
+
+  /* Tier 3 only: the thing that actually reads the digital input. Hidden by
+     CSS until a challenge switches it on. */
+  function buildLogicModule() {
+    var m = GEOM.mcu;
+    var out = ['<g id="mcu-module">'];
+    out.push('<rect class="mcu" x="' + m.x + '" y="' + m.y + '" width="' + m.w +
+      '" height="' + m.h + '" rx="6"/>');
+    out.push(text(m.x + m.w / 2, m.y + 26, 'LOGIC', 'psu-label'));
+    out.push('<text class="mcu-rule" x="' + (m.x + m.w / 2) + '" y="' + (m.y + 46) +
+      '" text-anchor="middle">OUT = IN</text>');
+    out.push('<line class="psu-rule" x1="' + (m.x + 14) + '" y1="' + (m.y + 58) +
+      '" x2="' + (m.x + m.w - 14) + '" y2="' + (m.y + 58) + '"/>');
+
+    [MCU.in, MCU.out].forEach(function (t) {
+      out.push('<line class="psu-stub" x1="' + (m.x + m.w - 18) + '" y1="' + t.y +
+        '" x2="' + t.x + '" y2="' + t.y + '"/>');
+      out.push('<circle class="mcu-post" id="mcu-post-' + t.id.toLowerCase() +
+        '" cx="' + t.x + '" cy="' + t.y + '" r="7"/>');
+      out.push(text(m.x + 12, t.y + 4, t.id, 'psu-term', 'start'));
+    });
+
+    out.push('<circle class="mcu-lamp" id="mcu-lamp" cx="' + (m.x + m.w - 14) +
+      '" cy="' + (m.y + 15) + '" r="4"/>');
+    out.push('</g>');
     return out.join('');
   }
 
   function buildHitLayer() {
     return HOLE_LIST.map(function (h) {
-      return '<circle class="hole-hit" data-hole="' + h.id + '" cx="' + esc(h.x) +
-        '" cy="' + esc(h.y) + '" r="12"' +
+      return '<circle class="hole-hit' + (h.row === 'MCU' ? ' mcu' : '') +
+        '" data-hole="' + h.id + '" cx="' + esc(h.x) + '" cy="' + esc(h.y) + '" r="12"' +
         ' role="button" tabindex="-1" aria-label="' + label(h.id) + '"/>';
     }).join('');
   }
@@ -208,9 +256,12 @@
   function neighbour(id, dx, dy) {
     var h = HOLES[id];
     if (!h) return null;
-    if (h.row === 'SRC') {
-      if (dy !== 0) return dy > 0 ? 'SRC-' : 'SRC+';
-      if (dx > 0) return 'TP1';
+    if (h.row === 'SRC' || h.row === 'MCU') {
+      var list = dock();
+      var i = list.indexOf(id);
+      if (i === -1) return 'SRC+';
+      if (dy !== 0) return list[Math.max(0, Math.min(list.length - 1, i + dy))];
+      if (dx > 0) return h.row === 'MCU' ? 'J1' : 'TP1';
       return id;
     }
     if (dx !== 0) {
@@ -240,6 +291,8 @@
     HOLES: HOLES,
     HOLE_LIST: HOLE_LIST,
     SUPPLY: SUPPLY,
+    MCU: MCU,
+    setLogic: setLogic,
     pos: pos,
     label: label,
     colX: colX,

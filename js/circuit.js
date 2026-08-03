@@ -34,8 +34,14 @@
     NO_LIMIT: 'no_current_limit',
     BYPASSED: 'led_bypassed',
     NOT_IN_PATH: 'led_not_in_path',
-    NO_STRADDLE: 'led_not_straddling'
+    NO_STRADDLE: 'led_not_straddling',
+    NO_BUTTON: 'no_button',
+    INPUT_FLOATING: 'input_floating',
+    INPUT_STUCK: 'input_stuck',
+    LOGIC_INVERTED: 'logic_inverted'
   };
+
+  var LEVEL = { HIGH: 'HIGH', LOW: 'LOW', FLOAT: 'FLOAT' };
 
   /* ---- union-find over holes ----------------------------------------- */
 
@@ -72,10 +78,14 @@
     return uf;
   }
 
-  function buildNets(components) {
+  /* A button is a switch, not an element: closed it is bare copper, open it is
+     nothing at all. Folding it into the nets keeps every downstream check —
+     shorts, path search, logic levels — working without special cases. */
+  function buildNets(components, pressed) {
     var uf = baseNets();
     components.forEach(function (c) {
       if (c.type === 'wire') uf.union(c.a, c.b);
+      else if (c.type === 'button' && pressed) uf.union(c.a, c.b);
     });
     return uf;
   }
@@ -157,6 +167,12 @@
 
   function pct(ratio) { return (ratio * 100).toFixed(0) + '%'; }
 
+  function fmtOhms(r) {
+    if (r === Infinity) return 'open';
+    if (r >= 1000) return (r / 1000) + ' kΩ';
+    return r + ' Ω';
+  }
+
   function fmtW(watts) {
     var mw = watts * 1000;
     if (mw >= 1000) return (mw / 1000).toFixed(2) + ' W';
@@ -176,7 +192,15 @@
     return r;
   }
 
-  function analyze(components, challenge) {
+  /* The Tier 1/2 solver, with its source and sink made parameters. Tier 3
+     reuses it verbatim for the output branch, driving it from LOGIC OUT
+     instead of the bench supply. */
+  function analyzePassive(components, challenge, opts) {
+    opts = opts || {};
+    var source = opts.source || 'SRC+';
+    var sink = opts.sink || 'SRC-';
+    var srcLabel = opts.sourceLabel || 'SRC+';
+    var sinkLabel = opts.sinkLabel || 'SRC−';
     var rules = (challenge && challenge.rules) || {};
     var vcc = (challenge && challenge.supply) || 5.0;
     var dev = deviceOf(challenge);
@@ -199,29 +223,30 @@
         metrics: idle
       });
     }
-    var touchesPlus = components.some(function (c) { return c.a === 'SRC+' || c.b === 'SRC+'; });
-    var touchesMinus = components.some(function (c) { return c.a === 'SRC-' || c.b === 'SRC-'; });
+    var touchesPlus = components.some(function (c) { return c.a === source || c.b === source; });
+    var touchesMinus = components.some(function (c) { return c.a === sink || c.b === sink; });
     if (!touchesPlus || !touchesMinus) {
       return result(ERR.SUPPLY_OPEN, {
         headline: 'SUPPLY FLOATING',
         lines: [
-          (!touchesPlus && !touchesMinus) ? 'SRC+ and SRC− are both unterminated.'
-            : (!touchesPlus ? 'SRC+ is unterminated.' : 'SRC− is unterminated.'),
+          (!touchesPlus && !touchesMinus)
+            ? srcLabel + ' and ' + sinkLabel + ' are both unterminated.'
+            : (!touchesPlus ? srcLabel + ' is unterminated.' : sinkLabel + ' is unterminated.'),
           'I = 0.00 mA · bus de-energised.'
         ],
         metrics: idle
       });
     }
 
-    var uf = buildNets(components);
+    var uf = buildNets(components, opts.pressed);
     var names = nodeNames(components, uf);
-    var nPlus = uf.find('SRC+'), nMinus = uf.find('SRC-');
+    var nPlus = uf.find(source), nMinus = uf.find(sink);
 
     if (nPlus === nMinus) {
       return result(ERR.SHORT, {
         headline: 'BUS FAULT — HARD SHORT',
         lines: [
-          'SRC+ and SRC− share one node with no series impedance.',
+          srcLabel + ' and ' + sinkLabel + ' share one node with no series impedance.',
           'Supply current limit tripped. Rail collapsed to 0.00 V.'
         ],
         focus: wires.map(function (w) { return w.id; }),
@@ -272,7 +297,7 @@
       return result(ERR.OPEN, {
         headline: 'CONTINUITY: OPEN',
         lines: [
-          'No conducting path from SRC+ back to SRC−.',
+          'No conducting path from ' + srcLabel + ' back to ' + sinkLabel + '.',
           'I = 0.00 mA · V_LED = 0.00 V.'
         ],
         metrics: idle
@@ -427,14 +452,216 @@
     };
   }
 
+  /* ---- tier 3: digital input ------------------------------------------ */
+
+  /* Lowest resistance from one net to another across resistors only. Wires and
+     closed buttons already collapsed into nets, so they cost nothing. An LED is
+     deliberately not a path here — a diode does not define a logic level. */
+  function resistanceTo(uf, resistors, fromNet, toNet) {
+    if (fromNet === toNet) return 0;
+    var dist = Object.create(null);
+    var seen = Object.create(null);
+    dist[fromNet] = 0;
+    for (;;) {
+      var best = null, bestD = Infinity;
+      Object.keys(dist).forEach(function (n) {
+        if (!seen[n] && dist[n] < bestD) { bestD = dist[n]; best = n; }
+      });
+      if (best === null) return Infinity;
+      if (best === toNet) return bestD;
+      seen[best] = true;
+      resistors.forEach(function (r) {
+        var na = uf.find(r.a), nb = uf.find(r.b);
+        if (na === nb) return;
+        var other = na === best ? nb : (nb === best ? na : null);
+        if (other === null) return;
+        var d = bestD + (r.ohms || 0);
+        if (dist[other] === undefined || d < dist[other]) dist[other] = d;
+      });
+    }
+  }
+
+  /* What the input pin actually reads. Whichever rail it can reach through the
+     least resistance wins; reaching neither is the floating-input fault the
+     pull resistor exists to prevent. */
+  function inputLevel(components, pressed) {
+    var uf = buildNets(components, pressed);
+    var resistors = components.filter(function (c) { return c.type === 'resistor'; });
+    var nIn = uf.find('IN');
+    var rHigh = resistanceTo(uf, resistors, nIn, uf.find('SRC+'));
+    var rLow = resistanceTo(uf, resistors, nIn, uf.find('SRC-'));
+    var level;
+    if (rHigh === Infinity && rLow === Infinity) level = LEVEL.FLOAT;
+    else if (rHigh === rLow) level = LEVEL.FLOAT; /* equal pull both ways */
+    else level = rHigh < rLow ? LEVEL.HIGH : LEVEL.LOW;
+    /* equal pull both ways is contention; equally *absent* is just floating */
+    return {
+      level: level, rHigh: rHigh, rLow: rLow,
+      contention: rHigh === rLow && rHigh !== Infinity
+    };
+  }
+
+  function railLine(r) {
+    return 'R to SRC+ = ' + fmtOhms(r.rHigh) + ' · R to SRC− = ' + fmtOhms(r.rLow) + '.';
+  }
+
+  function analyzeLogic(components, challenge, opts) {
+    var rules = challenge.rules;
+    var vcc = challenge.supply || 5.0;
+    var live = !!opts.pressed;
+    var onWhenHeld = rules.logic.on === 'pressed';
+    var buttons = components.filter(function (c) { return c.type === 'button'; });
+    var zero = {
+      vcc: vcc, current: 0, vled: 0, vres: 0, ohms: 0,
+      power: 0, brightness: 0, drive: 0
+    };
+    function logicOf(level) {
+      return { in: level, out: level === LEVEL.HIGH ? 'HIGH' : 'LOW', pressed: live };
+    }
+
+    if (!buttons.length) {
+      return result(ERR.NO_BUTTON, {
+        headline: 'NO INPUT DEVICE',
+        lines: ['Button not seated on the board.', 'IN unterminated · level undefined.'],
+        metrics: zero,
+        logic: logicOf(LEVEL.FLOAT)
+      });
+    }
+
+    var states = [{ pressed: false, word: 'released' }, { pressed: true, word: 'held' }];
+
+    for (var i = 0; i < states.length; i++) {
+      var uf = buildNets(components, states[i].pressed);
+      if (uf.find('SRC+') === uf.find('SRC-')) {
+        return result(ERR.SHORT, {
+          headline: 'BUS FAULT — HARD SHORT',
+          lines: [
+            'With the button ' + states[i].word + ', SRC+ and SRC− share one node.',
+            'Supply current limit tripped. Rail collapsed to 0.00 V.'
+          ],
+          focus: components.filter(function (c) {
+            return c.type === 'wire' || c.type === 'button';
+          }).map(function (c) { return c.id; }),
+          metrics: zero,
+          logic: logicOf(LEVEL.FLOAT)
+        });
+      }
+    }
+
+    var lvl = {};
+    states.forEach(function (s) { lvl[s.word] = inputLevel(components, s.pressed); });
+
+    var floating = states.filter(function (s) { return lvl[s.word].level === LEVEL.FLOAT; });
+    if (floating.length) {
+      var fw = floating[0].word;
+      var f = lvl[fw];
+      return result(ERR.INPUT_FLOATING, {
+        headline: 'INPUT INDETERMINATE',
+        lines: [
+          f.contention
+            ? 'With the button ' + fw + ', IN sits at equal resistance to both rails.'
+            : 'With the button ' + fw + ', IN reaches neither rail.',
+          railLine(f),
+          floating.length === 2
+            ? 'V_IN undefined in both button states.'
+            : 'V_IN undefined · level resolves only while ' + (fw === 'held' ? 'released' : 'held') + '.'
+        ],
+        focus: buttons.map(function (b) { return b.id; }),
+        metrics: zero,
+        logic: logicOf(LEVEL.FLOAT)
+      });
+    }
+
+    /* The output branch is an ordinary Tier 1 circuit fed from LOGIC OUT.
+       Check it where OUT is actually driven, so its faults surface first. */
+    var driven = states.filter(function (s) { return lvl[s.word].level === LEVEL.HIGH; });
+    var probe = driven.length ? driven[0] : states[0];
+    var branchOpts = {
+      source: 'OUT', sink: 'SRC-', sourceLabel: 'LOGIC OUT', sinkLabel: 'SRC−'
+    };
+    var branch = analyzePassive(components, challenge,
+      Object.assign({ pressed: probe.pressed }, branchOpts));
+
+    var liveLevel = lvl[live ? 'held' : 'released'].level;
+    var liveDriven = liveLevel === LEVEL.HIGH;
+    var liveBranch = liveDriven
+      ? analyzePassive(components, challenge, Object.assign({ pressed: live }, branchOpts))
+      : null;
+    var liveOk = !!(liveBranch && liveBranch.ok);
+
+    if (!branch.ok) {
+      branch.logic = logicOf(liveLevel);
+      return branch;
+    }
+
+    var on = { held: lvl.held.level === LEVEL.HIGH, released: lvl.released.level === LEVEL.HIGH };
+    var want = { held: onWhenHeld, released: !onWhenHeld };
+    var shown = { metrics: liveOk ? liveBranch.metrics : zero, litLed: liveOk ? liveBranch.litLed : null };
+
+    if (on.held === want.held && on.released === want.released) {
+      return {
+        ok: true,
+        code: 'ok',
+        headline: 'LOGIC OK — LED FOLLOWS INPUT',
+        lines: [
+          'IN = ' + lvl.held.level + ' held · ' + lvl.released.level + ' released.',
+          'OUT drives on HIGH · LED lights while ' + (onWhenHeld ? 'held' : 'released') + '.',
+          'I = ' + fmtA(branch.metrics.current) + ' · V_LED = ' +
+            branch.metrics.vled.toFixed(2) + ' V'
+        ],
+        focus: [],
+        litLed: shown.litLed,
+        metrics: shown.metrics,
+        logic: logicOf(liveLevel)
+      };
+    }
+
+    if (on.held === on.released) {
+      return result(ERR.INPUT_STUCK, {
+        headline: 'INPUT NOT SWITCHING',
+        lines: [
+          'IN reads ' + lvl.held.level + ' in both button states.',
+          railLine(lvl.held),
+          'Button state makes no difference at the node.'
+        ],
+        focus: buttons.map(function (b) { return b.id; }),
+        litLed: shown.litLed,
+        metrics: shown.metrics,
+        logic: logicOf(liveLevel)
+      });
+    }
+
+    return result(ERR.LOGIC_INVERTED, {
+      headline: 'LOGIC INVERTED',
+      lines: [
+        'IN = ' + lvl.held.level + ' held · ' + lvl.released.level + ' released.',
+        'OUT drives on HIGH, so the LED lights while ' + (on.held ? 'held' : 'released') + '.',
+        'This build calls for LED on while ' + (onWhenHeld ? 'held' : 'released') + '.'
+      ],
+      focus: buttons.map(function (b) { return b.id; }),
+      litLed: shown.litLed,
+      metrics: shown.metrics,
+      logic: logicOf(liveLevel)
+    });
+  }
+
+  function analyze(components, challenge, opts) {
+    var rules = (challenge && challenge.rules) || {};
+    if (rules.logic) return analyzeLogic(components, challenge, opts || {});
+    return analyzePassive(components, challenge, opts || {});
+  }
+
   CC.circuit = {
     LED: LED,
     ERR: ERR,
+    LEVEL: LEVEL,
     deviceOf: deviceOf,
+    inputLevel: inputLevel,
     buildNets: buildNets,
     nodeNames: nodeNames,
     analyze: analyze,
     fmtA: fmtA,
-    fmtW: fmtW
+    fmtW: fmtW,
+    fmtOhms: fmtOhms
   };
 })(window);

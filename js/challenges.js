@@ -128,11 +128,88 @@
     }
   ];
 
+  /* ---- tier 3 --------------------------------------------------------- */
+
+  function btn(a, b) { return { type: 'button', a: a, b: b }; }
+
+  var PULL = 10000;
+
+  /* Output side, identical in every Tier 3 variant: the logic block's OUT pin
+     through a 220 Ω limiter and the LED back to SRC−. Given, so the tier is
+     about the input network. */
+  function outputBranch() {
+    return [
+      wire('SRC+', 'TP2'),
+      wire('SRC-', 'TN2'),
+      wire('OUT', 'F4'),
+      res('F4', 'F8', 220),
+      led('F8', 'F12'),
+      wire('J12', 'TN14')
+    ];
+  }
+
+  /* Button to the + rail, pull-down to the − rail: IN reads HIGH only while
+     the button is held. T3-C ships this same network against the opposite
+     condition, where it is exactly wrong. */
+  function pullDownInput() {
+    return [wire('IN', 'A5'), btn('A5', 'TP5'), res('B5', 'TN5', PULL)];
+  }
+
+  var LOGIC_OBJECTIVES = ['Button seated', 'Pull resistor seated', 'IN tied to the logic block'];
+
+  var TIER3 = [
+    {
+      id: 'T3-A',
+      tier: 3,
+      name: 'On while held',
+      supply: 5.0,
+      brief: 'The output side is wired: OUT drives the LED through 220 Ω, and the sketch ' +
+        'holds OUT high while IN reads HIGH. Wire the input so the LED is on while the ' +
+        'button is held — and so IN sits at a defined level in both states, not just one.',
+      bin: { led: 1, resistor: 2, wire: 6, button: 1 },
+      resistorOhms: PULL,
+      resistorNote: 'pull-up / pull-down',
+      preplaced: outputBranch(),
+      rules: { requireResistor: true, logic: { on: 'pressed' } },
+      objectives: LOGIC_OBJECTIVES
+    },
+    {
+      id: 'T3-B',
+      tier: 3,
+      name: 'Nothing holds the pin',
+      supply: 5.0,
+      brief: 'Held, this board reads HIGH and the LED comes on, so it looks finished. ' +
+        'Released, the meter will not settle. Same condition as before — LED on while ' +
+        'held. Find what the pin is missing.',
+      bin: { led: 1, resistor: 2, wire: 6, button: 1 },
+      resistorOhms: PULL,
+      resistorNote: 'pull-up / pull-down',
+      preplaced: outputBranch().concat([wire('IN', 'A5'), btn('A5', 'TP5')]),
+      rules: { requireResistor: true, logic: { on: 'pressed' } },
+      objectives: LOGIC_OBJECTIVES
+    },
+    {
+      id: 'T3-C',
+      tier: 3,
+      name: 'On while released',
+      supply: 5.0,
+      brief: 'Same board, opposite requirement: the LED must be on while the button is ' +
+        'RELEASED and dark while it is held. The sketch is unchanged — OUT follows IN. ' +
+        'Fitted here is the input network from the first build.',
+      bin: { led: 1, resistor: 2, wire: 6, button: 1 },
+      resistorOhms: PULL,
+      resistorNote: 'pull-up / pull-down',
+      preplaced: outputBranch().concat(pullDownInput()),
+      rules: { requireResistor: true, logic: { on: 'released' } },
+      objectives: LOGIC_OBJECTIVES
+    }
+  ];
+
   var TIERS = [
     { tier: 1, name: 'Light it up', variants: TIER1 },
     { tier: 2, name: 'Size it right', variants: TIER2 },
-    { tier: 3, name: 'Make it think', variants: [] }
+    { tier: 3, name: 'Make it think', variants: TIER3 }
   ];
 
-  CC.challenges = { TIER1: TIER1, TIER2: TIER2, TIERS: TIERS, E12: E12 };
+  CC.challenges = { TIER1: TIER1, TIER2: TIER2, TIER3: TIER3, TIERS: TIERS, E12: E12 };
 })(window);
