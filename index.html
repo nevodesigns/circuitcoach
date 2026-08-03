@@ -22,13 +22,7 @@
     <span class="brand-name">CIRCUIT<em>COACH</em></span>
   </div>
 
-  <nav class="tier-rail" aria-label="Tier progress">
-    <span class="tier current" aria-current="step">
-      <span class="tier-n">TIER 1</span><span class="tier-name">Light it up</span>
-    </span>
-    <span class="tier locked"><span class="tier-n">TIER 2</span><span class="tier-name">Size it right</span></span>
-    <span class="tier locked"><span class="tier-n">TIER 3</span><span class="tier-name">Make it think</span></span>
-  </nav>
+  <nav class="tier-rail" id="tier-rail" aria-label="Tier progress"></nav>
 
   <button id="btn-restart" class="btn btn-ghost" type="button">RESTART CHALLENGE</button>
 </header>
@@ -42,13 +36,24 @@
         <span id="ch-id" class="chip">T1-A</span>
       </div>
       <h3 id="ch-title" class="ch-title">Light it up</h3>
-      <div id="ch-dots" class="dots" role="group" aria-label="Tier 1 variants">
-        <button class="dot" type="button" aria-label="Variant 1"></button>
-        <button class="dot" type="button" aria-label="Variant 2"></button>
-        <button class="dot" type="button" aria-label="Variant 3"></button>
-      </div>
+      <div id="ch-dots" class="dots" role="group" aria-label="Challenge variants"></div>
       <p id="ch-brief" class="ch-brief"></p>
       <ul id="objectives" class="objectives"></ul>
+    </section>
+
+    <section class="block">
+      <h2 class="block-title">Device spec</h2>
+      <div class="spec" id="spec">
+        <div class="sp"><span>V_SUPPLY</span><b id="sp-vcc">5.00 V</b></div>
+        <div class="sp"><span>V_F</span><b id="sp-vf">2.00 V</b></div>
+        <div class="sp" id="sp-imax-row"><span>I_RATED</span><b id="sp-imax">20 mA</b></div>
+        <div class="sp" id="sp-band-row"><span>TARGET BAND</span><b id="sp-band">—</b></div>
+      </div>
+    </section>
+
+    <section class="block" id="stock-block" hidden>
+      <h2 class="block-title">Resistor stock · E12 · Ω</h2>
+      <div class="rvals" id="rvals" role="group" aria-label="Resistor value from stock"></div>
     </section>
 
     <section class="block">
@@ -60,7 +65,7 @@
             <path class="pi-led" d="M17 5.2 A8 8 0 1 1 17 18.8 Z"/>
             <line class="pi-bar" x1="15" y1="4.5" x2="15" y2="19.5"/>
           </svg>
-          <span class="part-name">LED<em>red · Vf 2.0 V</em></span>
+          <span class="part-name">LED<em id="part-led-sub">red · Vf 2.00 V</em></span>
           <span class="part-count">1</span>
           <span class="part-key">L</span>
         </button>
@@ -73,7 +78,7 @@
             <rect x="22" y="6" width="2.4" height="12" fill="#5C4033"/>
             <rect x="26" y="6" width="2.4" height="12" fill="#C08552"/>
           </svg>
-          <span class="part-name">RESISTOR<em>220 Ω · ±5%</em></span>
+          <span class="part-name">RESISTOR<em id="part-res-sub">220 Ω · ±5%</em></span>
           <span class="part-count">1</span>
           <span class="part-key">R</span>
         </button>

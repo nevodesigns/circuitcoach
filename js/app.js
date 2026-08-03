@@ -15,8 +15,11 @@
   };
 
   var state = {
+    tierIndex: 0,
     variantIndex: 0,
     challenge: null,
+    device: null,
+    resistorValue: 220,
     components: [],
     seq: 0,
     tool: null,
@@ -82,7 +85,21 @@
     };
   }
 
-  var BANDS_220 = ['#B8493F', '#B8493F', '#5C4033', '#C08552'];
+  /* Real E12 colour code, so a swapped value visibly changes the part. */
+  var BAND_COLOURS = ['#1A1A1A', '#5C4033', '#B8493F', '#C4622D', '#C9A227',
+    '#4A7C59', '#3B6EA5', '#7A5A9E', '#8A8A8A', '#E8E4DA'];
+  var GOLD = '#C08552';
+
+  function bandsFor(ohms) {
+    var s = String(Math.round(ohms || 0));
+    if (s.length < 3) return [BAND_COLOURS[1], BAND_COLOURS[0], BAND_COLOURS[0], GOLD];
+    return [
+      BAND_COLOURS[+s[0]],
+      BAND_COLOURS[+s[1]],
+      BAND_COLOURS[Math.min(9, s.length - 2)],
+      GOLD
+    ];
+  }
 
   function renderResistor(c, cls) {
     var p1 = board.pos(c.a), p2 = board.pos(c.b);
@@ -94,7 +111,7 @@
       ') rotate(' + m.deg.toFixed(1) + ')">';
     out += '<rect class="res-body" x="' + (-len / 2) + '" y="-7.5" width="' + len +
       '" height="15" rx="6"/>';
-    BANDS_220.forEach(function (col, i) {
+    bandsFor(c.ohms).forEach(function (col, i) {
       var x = -len / 2 + 6 + i * ((len - 14) / 3.6);
       out += '<rect class="res-band" x="' + x.toFixed(1) + '" y="-7.5" width="3" height="15" fill="' + col + '"/>';
     });
@@ -102,7 +119,13 @@
     return out;
   }
 
-  function renderLed(c, cls, lit, brightness) {
+  function renderLed(c, cls, lit, drive) {
+    var b = Math.max(0, Math.min(1, drive));
+    if (lit) {
+      cls += ' ' + (state.device.tint === 'cool' ? 'cool' : 'warm');
+      if (drive > 1.001) cls += ' hot';
+      else if (b < 0.65) cls += ' dim';
+    }
     var pa = board.pos(c.a), pk = board.pos(c.b);
     /* body sits off-centre toward the cathode, so the anode leg reads as the
        long leg — the same cue a learner uses on a real LED */
@@ -126,11 +149,12 @@
     out += '<g transform="translate(' + bx.toFixed(1) + ',' + by.toFixed(1) +
       ') rotate(' + deg.toFixed(1) + ')">';
     if (lit) {
-      out += '<circle class="led-glow" r="30" opacity="' + (0.12 + 0.26 * brightness).toFixed(2) + '"/>';
+      out += '<circle class="led-glow" r="' + (17 + 15 * b).toFixed(1) +
+        '" opacity="' + (0.08 + 0.30 * b).toFixed(2) + '"/>';
     }
     out += '<path class="led-dome" d="M -6,-10.39 A 12,12 0 1 1 -6,10.39 Z"/>';
     out += '<line class="led-bar" x1="-14" y1="-8" x2="-14" y2="8"/>';
-    if (lit) out += '<circle class="led-core" r="5.2"/>';
+    if (lit) out += '<circle class="led-core" r="' + (2.8 + 2.6 * b).toFixed(1) + '"/>';
     if (state.damaged[c.id]) {
       out += '<line class="led-crack" x1="-5.5" y1="-5.5" x2="5.5" y2="5.5"/>';
       out += '<line class="led-crack" x1="5.5" y1="-5.5" x2="-5.5" y2="5.5"/>';
@@ -154,8 +178,9 @@
     var res = state.result;
     var faulted = {};
     if (state.energised && res && res.focus) res.focus.forEach(function (id) { faulted[id] = true; });
-    var litId = state.energised && res && res.ok ? res.litLed : null;
-    var brightness = res && res.metrics ? (res.metrics.brightness || 0) : 0;
+    /* an over-driven LED still emits — it just does so out of spec */
+    var litId = state.energised && res ? res.litLed : null;
+    var drive = res && res.metrics ? (res.metrics.drive || 0) : 0;
 
     var order = { wire: 0, resistor: 1, led: 2 };
     var sorted = state.components.slice().sort(function (a, b) {
@@ -167,7 +192,7 @@
       if (state.damaged[c.id]) cls += ' damaged';
       if (c.type === 'wire') return renderWire(c, cls);
       if (c.type === 'resistor') return renderResistor(c, cls);
-      return renderLed(c, cls, c.id === litId, brightness);
+      return renderLed(c, cls, c.id === litId, drive);
     }).join('');
   }
 
@@ -293,20 +318,107 @@
     el.svg.classList.toggle('tool-armed', !!state.tool);
   }
 
+  /* ---- resistor stock ------------------------------------------------- */
+
+  function renderValues() {
+    var choices = state.challenge.resistorChoices;
+    el.stockBlock.hidden = !choices;
+    if (!choices) { el.rvals.innerHTML = ''; return; }
+    el.rvals.innerHTML = choices.map(function (v) {
+      return '<button class="rval' + (v === state.resistorValue ? ' on' : '') +
+        '" type="button" data-ohms="' + v + '" aria-label="' + v + ' ohms" aria-pressed="' +
+        (v === state.resistorValue) + '">' + v + '</button>';
+    }).join('');
+  }
+
+  /* Picking a value with one already seated swaps it in place — the bench
+     equivalent of pulling the part and dropping another into the same holes. */
+  function selectResistor(ohms) {
+    state.resistorValue = ohms;
+    var placed = state.components.filter(function (c) { return c.type === 'resistor'; });
+    if (placed.length === 1) {
+      if (placed[0].ohms !== ohms) {
+        snapshot();
+        var old = placed[0].ohms;
+        placed[0].ohms = ohms;
+        deEnergise();
+        log('BLD', 'RESISTOR swapped ' + old + ' Ω → ' + ohms + ' Ω at ' +
+          board.label(placed[0].a) + ' → ' + board.label(placed[0].b));
+        afterEdit();
+      }
+    } else if (!placed.length && state.tool !== 'resistor') {
+      setTool('resistor');
+    }
+    renderValues();
+    renderSubtitles();
+    idleStatus();
+  }
+
+  function renderSubtitles() {
+    var ch = state.challenge;
+    $('part-led-sub').textContent = state.device.label + ' · Vf ' + state.device.vf.toFixed(2) + ' V';
+    $('part-res-sub').textContent = ch.resistorChoices
+      ? (state.resistorValue == null ? 'pick a value from stock' : state.resistorValue + ' Ω · ±5%')
+      : ch.resistorOhms + ' Ω · ±5%';
+  }
+
+  function renderSpec() {
+    var ch = state.challenge;
+    var band = ch.rules && ch.rules.drive;
+    $('sp-vcc').textContent = ch.supply.toFixed(2) + ' V';
+    $('sp-vf').textContent = state.device.vf.toFixed(2) + ' V';
+    $('sp-imax').textContent = (state.device.imax * 1000).toFixed(0) + ' mA';
+    $('sp-band-row').hidden = !band;
+    $('spec').classList.toggle('no-band', !band);
+    if (band) $('sp-band').textContent = (band.min * 100).toFixed(0) + '–100%';
+  }
+
+  /* ---- tier / variant progress ---------------------------------------- */
+
+  function renderProgress() {
+    var tiers = CC.challenges.TIERS;
+    el.tierRail.innerHTML = tiers.map(function (t, i) {
+      var built = t.variants.length > 0;
+      var cls = 'tier' + (i === state.tierIndex ? ' current' : (built ? '' : ' locked'));
+      var body = '<span class="tier-n">TIER ' + t.tier + '</span>' +
+        '<span class="tier-name">' + t.name + '</span>';
+      if (!built) return '<span class="' + cls + '">' + body + '</span>';
+      return '<button class="' + cls + '" type="button" data-tier="' + i + '"' +
+        (i === state.tierIndex ? ' aria-current="step"' : '') + '>' + body + '</button>';
+    }).join('');
+
+    el.dots.innerHTML = CC.challenges.TIERS[state.tierIndex].variants.map(function (v, i) {
+      var cls = 'dot' + (i === state.variantIndex ? ' active' : (i < state.variantIndex ? ' cleared' : ''));
+      return '<button class="' + cls + '" type="button" data-variant="' + i +
+        '" aria-label="Variant ' + (i + 1) + ': ' + v.name + '"></button>';
+    }).join('');
+  }
+
   function setStatus(text, cls) {
     el.status.textContent = text;
     el.status.className = 'probe-status' + (cls ? ' ' + cls : '');
   }
 
+  function toolName(tool) {
+    if (tool === 'resistor' && state.challenge && state.challenge.resistorChoices) {
+      return 'RESISTOR ' + state.resistorValue + ' Ω';
+    }
+    return tool.toUpperCase();
+  }
+
   function idleStatus() {
     if (state.tool === 'remove') setStatus('REMOVE armed — click a part or one of its holes.');
-    else if (state.tool) setStatus(state.tool.toUpperCase() + ' — ' + TOOL_HINT[state.tool][0]);
+    else if (state.tool) setStatus(toolName(state.tool) + ' — ' + TOOL_HINT[state.tool][0]);
     else setStatus('Pick a part, or hover a hole to probe the node. Click a seated LED to flip it.');
   }
 
   function setTool(tool) {
     if (state.tool === tool) tool = null;
     if (tool && tool !== 'remove' && remaining(tool) <= 0) return;
+    if (tool === 'resistor' && state.challenge.resistorChoices && state.resistorValue == null) {
+      setStatus('RESISTOR — pick a value from stock first.', 'bad');
+      return;
+    }
     state.tool = tool;
     state.pending = null;
     layers.ghost.innerHTML = '';
@@ -340,7 +452,7 @@
   function place(type, a, b) {
     snapshot();
     var c = { id: 'c' + (++state.seq), type: type, a: a, b: b };
-    if (type === 'resistor') c.ohms = state.challenge.resistorOhms;
+    if (type === 'resistor') c.ohms = state.resistorValue;
     if (type === 'wire') c.colour = wireColourFor(a, b);
     state.components.push(c);
     deEnergise();
@@ -392,7 +504,7 @@
     if (!state.pending) {
       state.pending = { tool: state.tool, hole: holeId };
       renderGhost(null);
-      setStatus(state.tool.toUpperCase() + ' — ' + TOOL_HINT[state.tool][1] +
+      setStatus(toolName(state.tool) + ' — ' + TOOL_HINT[state.tool][1] +
         ' · first leg at ' + board.label(holeId));
       return;
     }
@@ -413,6 +525,7 @@
     renderComponents();
     renderBin();
     renderObjectives();
+    renderSubtitles();
     updateProbe(null);
   }
 
@@ -491,14 +604,18 @@
       el.verdict.className = 'verdict good';
       el.verdict.textContent = 'LED EMITTING — ' + state.challenge.id + ' COMPLETE';
       el.next.hidden = false;
+      el.next.textContent = nextLabel();
       setStatus('Loop closed. ' + res.lines[0], 'good');
     } else {
       log('ERR', res.headline, 'err');
       res.lines.forEach(function (l) { log('', l, 'err-sub'); });
-      state.faults.push({ code: res.code, tier: 1, challenge: state.challenge.id, t: Date.now() });
+      state.faults.push({
+        code: res.code, tier: state.challenge.tier,
+        challenge: state.challenge.id, t: Date.now()
+      });
       el.verdict.className = 'verdict bad';
       el.verdict.textContent = res.headline;
-      setStatus(res.headline + ' — LED stays dark.', 'bad');
+      setStatus(res.headline + (res.litLed ? ' — out of spec.' : ' — LED stays dark.'), 'bad');
       shake();
     }
 
@@ -509,11 +626,16 @@
 
   /* ---- challenge lifecycle -------------------------------------------- */
 
-  function loadChallenge(index, opts) {
-    var list = CC.challenges.TIER1;
+  function tierAt(i) { return CC.challenges.TIERS[i]; }
+
+  function loadChallenge(tierIndex, index, opts) {
+    var tiers = CC.challenges.TIERS;
+    state.tierIndex = Math.max(0, Math.min(tiers.length - 1, tierIndex));
+    var list = tiers[state.tierIndex].variants;
     state.variantIndex = Math.max(0, Math.min(list.length - 1, index));
     var ch = list[state.variantIndex];
     state.challenge = ch;
+    state.device = circuit.deviceOf(ch);
     state.wireColour = 0;
     state.components = ch.preplaced.map(function (p) {
       /* a typo'd hole would silently open the loop — surface it instead */
@@ -539,6 +661,13 @@
     state.startedAt = Date.now();
     state.undo = [];
 
+    /* Start the picker on whatever is already fitted so the strip reflects the
+       board. With nothing fitted, leave it unset rather than defaulting to a
+       value — a pre-selected choice would be seeding an answer. */
+    var seated = state.components.filter(function (c) { return c.type === 'resistor'; })[0];
+    state.resistorValue = seated ? seated.ohms
+      : (ch.resistorChoices ? null : (ch.resistorOhms || 220));
+
     el.chTitle.textContent = ch.name;
     el.chId.textContent = ch.id;
     el.chBrief.textContent = ch.brief;
@@ -551,15 +680,18 @@
     el.svg.classList.remove('energised');
     $('psu-lamp').classList.remove('on');
 
-    el.dots.querySelectorAll('.dot').forEach(function (d, i) {
-      d.classList.toggle('active', i === state.variantIndex);
-      d.classList.toggle('cleared', i < state.variantIndex);
-    });
+    renderProgress();
+    renderSpec();
+    renderValues();
 
     el.log.innerHTML = '';
-    log('SYS', 'CircuitCoach · tier 1 · ' + ch.id + ' "' + ch.name + '"', 'sys');
-    log('SYS', 'supply ' + ch.supply.toFixed(2) + ' V · LED Vf ' + circuit.LED.vf.toFixed(2) +
-      ' V · I_max ' + (circuit.LED.imax * 1000).toFixed(0) + ' mA', 'sys');
+    log('SYS', 'CircuitCoach · tier ' + ch.tier + ' · ' + ch.id + ' "' + ch.name + '"', 'sys');
+    log('SYS', 'supply ' + ch.supply.toFixed(2) + ' V · LED Vf ' + state.device.vf.toFixed(2) +
+      ' V · I_max ' + (state.device.imax * 1000).toFixed(0) + ' mA', 'sys');
+    if (ch.rules && ch.rules.drive) {
+      log('SYS', 'target band ' + (ch.rules.drive.min * 100).toFixed(0) +
+        '–100% of rated drive · stock ' + ch.resistorChoices.join('/') + ' Ω', 'sys');
+    }
     log('SYS', 'adaptive tutor OFFLINE — diagnostic instrumentation only', 'dim');
 
     setReadout({ vcc: 0, current: 0, vled: 0, vres: 0, ohms: 0, power: 0 }, false);
@@ -568,14 +700,31 @@
     idleStatus();
   }
 
-  function nextChallenge() {
-    if (state.variantIndex + 1 < CC.challenges.TIER1.length) loadChallenge(state.variantIndex + 1);
-    else {
-      log('SYS', 'tier 1 cleared — tiers 2 and 3 not built yet', 'sys');
-      el.verdict.className = 'verdict good';
-      el.verdict.textContent = 'TIER 1 CLEARED';
-      el.next.hidden = true;
+  function nextTierIndex() {
+    var tiers = CC.challenges.TIERS;
+    for (var i = state.tierIndex + 1; i < tiers.length; i++) {
+      if (tiers[i].variants.length) return i;
     }
+    return -1;
+  }
+
+  function nextLabel() {
+    if (state.variantIndex + 1 < tierAt(state.tierIndex).variants.length) return 'NEXT CHALLENGE ›';
+    var nt = nextTierIndex();
+    return nt >= 0 ? 'START TIER ' + tierAt(nt).tier + ' ›' : 'NEXT CHALLENGE ›';
+  }
+
+  function nextChallenge() {
+    if (state.variantIndex + 1 < tierAt(state.tierIndex).variants.length) {
+      loadChallenge(state.tierIndex, state.variantIndex + 1);
+      return;
+    }
+    var nt = nextTierIndex();
+    if (nt >= 0) { loadChallenge(nt, 0); return; }
+    log('SYS', 'tier ' + tierAt(state.tierIndex).tier + ' cleared — tier 3 not built yet', 'sys');
+    el.verdict.className = 'verdict good';
+    el.verdict.textContent = 'ALL BUILT TIERS CLEARED';
+    el.next.hidden = true;
   }
 
   function clearBoard() {
@@ -651,6 +800,9 @@
     el.chId = $('ch-id');
     el.chBrief = $('ch-brief');
     el.dots = $('ch-dots');
+    el.tierRail = $('tier-rail');
+    el.rvals = $('rvals');
+    el.stockBlock = $('stock-block');
     el.tools = {
       led: $('tool-led'),
       resistor: $('tool-resistor'),
@@ -700,21 +852,47 @@
     $('btn-undo').addEventListener('click', undo);
     el.power.addEventListener('click', energise);
     el.next.addEventListener('click', nextChallenge);
-    $('btn-restart').addEventListener('click', function () { loadChallenge(state.variantIndex); });
+    $('btn-restart').addEventListener('click', function () {
+      loadChallenge(state.tierIndex, state.variantIndex);
+    });
 
-    el.dots.querySelectorAll('.dot').forEach(function (d, i) {
-      d.addEventListener('click', function () { loadChallenge(i); });
+    el.dots.addEventListener('click', function (e) {
+      var i = e.target.getAttribute('data-variant');
+      if (i !== null) loadChallenge(state.tierIndex, +i);
+    });
+    el.tierRail.addEventListener('click', function (e) {
+      var t = e.target.closest('[data-tier]');
+      if (t) loadChallenge(+t.getAttribute('data-tier'), 0);
+    });
+    el.rvals.addEventListener('click', function (e) {
+      var v = e.target.getAttribute('data-ohms');
+      if (v !== null) selectResistor(+v);
     });
 
     document.addEventListener('keydown', onKey);
 
-    loadChallenge(0);
+    loadChallenge(0, 0);
     setInterval(tickClock, 1000);
 
     /* one tab stop into the grid, arrows move from there */
     var first = layers.hits.querySelector('[data-hole="A1"]');
     if (first) first.setAttribute('tabindex', '0');
   }
+
+  /* The tutor's read surface: exactly the spec §4 session state. The hint
+     engine consumes this rather than reaching into app internals. */
+  CC.session = {
+    trace: function () {
+      return {
+        tier: state.challenge ? state.challenge.tier : null,
+        challenge: state.challenge ? state.challenge.id : null,
+        attempts: state.attempts,
+        hintsRequested: state.hintsRequested,
+        faults: state.faults.slice(),
+        secondsOnTask: Math.floor((Date.now() - state.startedAt) / 1000)
+      };
+    }
+  };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

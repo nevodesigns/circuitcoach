@@ -6,11 +6,25 @@
   var CC = (global.CC = global.CC || {});
   var board = CC.board;
 
-  var LED = { vf: 2.0, imax: 0.020, rdyn: 2.5 };
+  var LED = { vf: 2.0, imax: 0.020, rdyn: 2.5, label: 'red', tint: 'warm' };
+
+  /* Tier 2 varies forward voltage per challenge; anything unstated falls back
+     to the Tier 1 device, so existing challenges keep their behaviour. */
+  function deviceOf(challenge) {
+    var d = (challenge && challenge.led) || {};
+    return {
+      vf: d.vf != null ? d.vf : LED.vf,
+      imax: d.imax != null ? d.imax : LED.imax,
+      rdyn: d.rdyn != null ? d.rdyn : LED.rdyn,
+      label: d.label || LED.label,
+      tint: d.tint || LED.tint
+    };
+  }
 
   var ERR = {
     NO_LED: 'no_led',
     NO_RESISTOR: 'no_resistor',
+    UNDER_DRIVEN: 'under_driven',
     SUPPLY_OPEN: 'supply_open',
     SHORT: 'short_circuit',
     LED_SHORTED: 'led_shorted',
@@ -141,6 +155,8 @@
     return ma.toFixed(2) + ' mA';
   }
 
+  function pct(ratio) { return (ratio * 100).toFixed(0) + '%'; }
+
   function fmtW(watts) {
     var mw = watts * 1000;
     if (mw >= 1000) return (mw / 1000).toFixed(2) + ' W';
@@ -163,6 +179,8 @@
   function analyze(components, challenge) {
     var rules = (challenge && challenge.rules) || {};
     var vcc = (challenge && challenge.supply) || 5.0;
+    var dev = deviceOf(challenge);
+    var rated = (dev.imax * 1000).toFixed(0) + ' mA';
 
     var leds = components.filter(function (c) { return c.type === 'led'; });
     var resistors = components.filter(function (c) { return c.type === 'resistor'; });
@@ -170,7 +188,8 @@
 
     var idle = {
       vcc: vcc, current: 0, vled: 0, vres: 0,
-      ohms: resistors.length ? resistors[0].ohms : 0, power: 0, brightness: 0
+      ohms: resistors.length ? resistors[0].ohms : 0,
+      power: 0, brightness: 0, drive: 0
     };
 
     if (!leds.length) {
@@ -206,7 +225,7 @@
           'Supply current limit tripped. Rail collapsed to 0.00 V.'
         ],
         focus: wires.map(function (w) { return w.id; }),
-        metrics: { vcc: 0, current: 0, vled: 0, vres: 0, ohms: 0, power: 0, brightness: 0 }
+        metrics: { vcc: 0, current: 0, vled: 0, vres: 0, ohms: 0, power: 0, brightness: 0, drive: 0 }
       });
     }
 
@@ -292,7 +311,10 @@
             'V_LED = −' + vcc.toFixed(2) + ' V · I = 0.00 mA · junction blocking.'
           ],
           focus: ledEdges(reverse[0]).map(function (e) { return e.el.id; }),
-          metrics: { vcc: vcc, current: 0, vled: -vcc, vres: 0, ohms: pathResistance(reverse[0]), power: 0, brightness: 0 }
+          metrics: {
+            vcc: vcc, current: 0, vled: -vcc, vres: 0,
+            ohms: pathResistance(reverse[0]), power: 0, brightness: 0, drive: 0
+          }
         });
       }
       return result(ERR.NOT_IN_PATH, {
@@ -308,39 +330,66 @@
     var led = ledEdges(chosen)[0].el;
 
     if (!pathHas(chosen, 'resistor')) {
-      var iFault = (vcc - LED.vf) / LED.rdyn;
+      var iFault = (vcc - dev.vf) / dev.rdyn;
       return result(ERR.NO_LIMIT, {
         headline: 'OVERCURRENT — EMITTER DESTROYED',
         lines: [
           'LED sits directly across the rail with no series resistance.',
-          'I ≈ ' + fmtA(iFault) + ' against a ' + (LED.imax * 1000).toFixed(0) + ' mA rating.'
+          'I ≈ ' + fmtA(iFault) + ' against a ' + rated + ' rating (' +
+            pct(iFault / dev.imax) + ').'
         ],
         focus: [led.id],
         damaged: [led.id],
-        metrics: { vcc: vcc, current: iFault, vled: LED.vf, vres: 0, ohms: 0, power: iFault * LED.vf, brightness: 0 }
+        metrics: {
+          vcc: vcc, current: iFault, vled: dev.vf, vres: 0, ohms: 0,
+          power: iFault * dev.vf, brightness: 0, drive: iFault / dev.imax
+        }
       });
     }
 
-    var current = Math.max(0, (vcc - LED.vf) / r);
+    var current = Math.max(0, (vcc - dev.vf) / r);
+    var drive = current / dev.imax;
     var metrics = {
       vcc: vcc,
       current: current,
-      vled: LED.vf,
+      vled: dev.vf,
       vres: current * r,
       ohms: r,
-      power: current * LED.vf,
-      brightness: Math.min(1, current / LED.imax)
+      power: current * dev.vf,
+      brightness: Math.min(1, drive),
+      drive: drive
     };
 
-    if (current > LED.imax * 1.5) {
+    /* Same fault code as an unlimited LED, scaled by how far over rating it
+       actually sits: past 2x the junction goes, below that it just runs hot. */
+    if (drive > 1.001) {
+      var destroyed = drive > 2;
       return result(ERR.NO_LIMIT, {
-        headline: 'OVERCURRENT — EMITTER DESTROYED',
+        headline: destroyed ? 'OVERCURRENT — EMITTER DESTROYED'
+          : 'OVERCURRENT — OUTSIDE SAFE OPERATING AREA',
         lines: [
-          'Series resistance of ' + r + ' Ω is too small for this rail.',
-          'I = ' + fmtA(current) + ' against a ' + (LED.imax * 1000).toFixed(0) + ' mA rating.'
+          'R_series = ' + r + ' Ω · V_R = ' + metrics.vres.toFixed(2) + ' V',
+          'I = ' + fmtA(current) + ' against a ' + rated + ' rating (' + pct(drive) + ').',
+          destroyed ? 'Junction past its thermal limit. Emitter dark.'
+            : 'Emitter conducting outside its rated drive.'
         ],
         focus: [led.id],
-        damaged: [led.id],
+        damaged: destroyed ? [led.id] : [],
+        litLed: destroyed ? null : led.id,
+        metrics: metrics
+      });
+    }
+
+    if (rules.drive && drive < rules.drive.min * 0.999) {
+      return result(ERR.UNDER_DRIVEN, {
+        headline: 'UNDER-DRIVEN — BELOW TARGET BAND',
+        lines: [
+          'R_series = ' + r + ' Ω · V_R = ' + metrics.vres.toFixed(2) + ' V',
+          'I = ' + fmtA(current) + ' against a ' + rated + ' rating (' + pct(drive) + ').',
+          'Target band ' + pct(rules.drive.min) + '–100% of rated. LED: DIM.'
+        ],
+        focus: [led.id],
+        litLed: led.id,
         metrics: metrics
       });
     }
@@ -366,9 +415,10 @@
       code: 'ok',
       headline: 'CONTINUITY: CLOSED',
       lines: [
-        'I = ' + fmtA(current) + ' · V_LED = ' + LED.vf.toFixed(2) +
+        'I = ' + fmtA(current) + ' · V_LED = ' + dev.vf.toFixed(2) +
           ' V · V_R = ' + metrics.vres.toFixed(2) + ' V',
-        'LED: EMITTING · P = ' + fmtW(metrics.power)
+        'LED: EMITTING · ' + (rules.drive ? pct(drive) + ' of rated drive · ' : '') +
+          'P = ' + fmtW(metrics.power)
       ],
       focus: [],
       litLed: led.id,
@@ -380,6 +430,7 @@
   CC.circuit = {
     LED: LED,
     ERR: ERR,
+    deviceOf: deviceOf,
     buildNets: buildNets,
     nodeNames: nodeNames,
     analyze: analyze,

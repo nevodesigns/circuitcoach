@@ -26,6 +26,9 @@
 
 * { box-sizing: border-box; }
 
+/* display rules on .sp/.block would otherwise beat the hidden attribute */
+[hidden] { display: none !important; }
+
 html, body {
   height: 100%;
   margin: 0;
@@ -81,7 +84,12 @@ button { font-family: inherit; color: inherit; }
   padding: 6px 16px;
   border: 1px solid transparent;
   border-radius: 3px;
+  background: none;
+  font: inherit;
 }
+button.tier { cursor: pointer; }
+button.tier:hover .tier-name { color: var(--copper-hi); }
+button.tier:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 .tier-n {
   font-family: var(--mono);
   font-size: 11px;
@@ -188,7 +196,15 @@ button { font-family: inherit; color: inherit; }
   border-radius: 4px;
   padding: 14px;
 }
-.block-power { border: none; background: none; padding: 0; margin-top: auto; }
+/* stays reachable when the left column has to scroll */
+.block-power {
+  border: none;
+  padding: 8px 0 0;
+  margin-top: auto;
+  position: sticky;
+  bottom: 0;
+  background: var(--pcb);
+}
 
 .block-head { display: flex; align-items: center; justify-content: space-between; }
 
@@ -256,6 +272,34 @@ button { font-family: inherit; color: inherit; }
 .objectives li.done { color: var(--silk); }
 .objectives li.done .obj-box { background: var(--copper); border-color: var(--copper); }
 
+/* ---------- device spec ------------------------------------------------- */
+
+.spec { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--edge-soft); }
+.spec .sp {
+  background: var(--pcb);
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.spec span {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: .13em;
+  color: var(--solder);
+}
+.spec b {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--copper);
+  white-space: nowrap;
+}
+#sp-band-row b { color: var(--amber); }
+/* with no band to show, I_RATED takes the whole row rather than leaving a gap */
+.spec.no-band #sp-imax-row { grid-column: span 2; }
+
 /* ---------- parts bin --------------------------------------------------- */
 
 .parts { display: grid; gap: 7px; }
@@ -318,6 +362,31 @@ button { font-family: inherit; color: inherit; }
   border: 1px solid var(--edge);
   border-radius: 2px;
   padding: 1px 5px;
+}
+
+/* E12 stock strip — the drawer you pick a value out of */
+.rvals { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+.rval {
+  padding: 8px 2px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .02em;
+  color: var(--silk);
+  background: var(--pcb);
+  border: 1px solid var(--edge-soft);
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color .12s, background .12s, color .12s;
+}
+.rval:hover { border-color: var(--copper); color: var(--copper-hi); }
+.rval:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.rval.on {
+  background: var(--copper);
+  border-color: var(--copper);
+  color: var(--pcb-deep);
+  font-weight: 600;
 }
 
 .tool-row { display: flex; gap: 6px; margin-top: 10px; }
@@ -453,6 +522,19 @@ button { font-family: inherit; color: inherit; }
 .cmp.led.lit .led-dome { fill: #F5C46A; stroke: #FFE0A0; }
 .cmp.led.lit .led-bar { stroke: #C9922F; }
 .cmp.led.lit .leg { stroke: var(--copper-hi); }
+
+/* drive states: under-driven reads dull, over-driven reads white-hot */
+.cmp.led.lit.dim .led-dome { fill: #B9873C; stroke: #D2A55C; }
+.cmp.led.lit.dim .led-core { fill: #F5DFAE; }
+.cmp.led.lit.hot .led-dome { fill: #FFF3D6; stroke: #FFFFFF; }
+.cmp.led.lit.hot .led-core { fill: #FFFFFF; }
+.cmp.led.lit.fault .led-dome { stroke: var(--brick); stroke-width: 2.4; }
+
+.cmp.led.cool .led-glow { fill: #BBD6F5; }
+.cmp.led.lit.cool .led-dome { fill: #DCEAFB; stroke: #FFFFFF; }
+.cmp.led.lit.cool .led-core { fill: #FFFFFF; }
+.cmp.led.lit.cool.dim .led-dome { fill: #7E97B4; stroke: #A9BFD6; }
+.cmp.led.lit.cool.dim .led-core { fill: #D5E4F5; }
 
 .cmp.damaged .led-dome { fill: #2A1A18; stroke: var(--brick); }
 .led-crack { stroke: var(--brick); stroke-width: 1.8; stroke-linecap: round; }
