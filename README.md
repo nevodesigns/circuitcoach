@@ -7,6 +7,31 @@ adaptive tutor watches the specific mistakes you make.
 **Current state: all three tiers plus a working AI tutor.** See
 [circuitcoach_project_spec.md](circuitcoach_project_spec.md) for the full brief.
 
+## Competition
+
+![2026 IEEE Metaverse Grand Challenge](https://metaversereality.ieee.org/wp-content/uploads/2026/04/2026-competition_v2.jpg)
+
+CircuitCoach was built for, and has been submitted to, the **2026 IEEE Metaverse
+Grand Challenge for Simulation-Based Learning**, sponsored by IEEE Metaverse,
+IEEE Future Directions, IEEE Young Professionals, and IEEE Smart Cities. It is
+entered under the **Advanced Learning in Educational or Classroom Environment**
+theme.
+
+Put broadly: the challenge looks for simulated environments that teach a real
+subject more effectively than conventional materials manage, and it sorts entries
+into several application themes. The weight sits on work that actually runs and
+can show its educational value, not on concepts or mockups.
+
+That emphasis is why this repository looks the way it does. The simulator is
+deterministic and behaves like the hardware it stands in for, so a learner's
+mistake produces the same reading a real bench would give them. The AI layer is
+kept narrow on purpose: it words an explanation of the specific fault a learner
+just made, and it never decides whether the circuit is correct.
+
+For the official rules, themes, judging criteria, and dates, see the competition
+page rather than relying on the summary above:
+<https://metaversereality.ieee.org/competition/>
+
 ## Running it
 
 No build step and no server required: open `index.html` directly, or serve the
