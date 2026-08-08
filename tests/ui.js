@@ -46,26 +46,29 @@ const HELPERS = `
   function key(k, o){ document.dispatchEvent(new KeyboardEvent('keydown',
     Object.assign({key:k, bubbles:true, cancelable:true}, o||{}))); }
   function lit(){ return !!el('.cmp.led.lit'); }
+  function tick(ms){ return new Promise(function(r){ setTimeout(r, ms || 0); }); }
 `;
 
-function write(name, body) {
+function write(name, body, preamble) {
+  const head = `<script>${preamble || 'window.CC_TUTOR_BASE = null;'}</script>`;
   const script = `
 <script>
 var R = [];
 function ok(n, cond, extra){ R.push((cond?'PASS ':'FAIL ')+n+(extra?' :: '+extra:'')); }
 ${HELPERS}
-window.addEventListener('load', function(){ setTimeout(function(){
+window.addEventListener('load', function(){ setTimeout(async function(){
   try { ${body} } catch (e) { R.push('FAIL threw :: ' + e.message); }
   document.body.setAttribute('data-test', R.join(' | '));
 }, 400); });
 </script>`;
   const file = path.join(TMP, name);
-  fs.writeFileSync(file, SRC.replace('</body>', script + '</body>'));
+  fs.writeFileSync(file, SRC.replace('<script src=', head + '<script src=')
+    .replace('</body>', script + '</body>'));
   return file;
 }
 
-function run(label, body) {
-  const file = write(label.replace(/\W+/g, '_') + '.html', body);
+function run(label, body, preamble) {
+  const file = write(label.replace(/\W+/g, '_') + '.html', body, preamble);
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-'));
   let dom = '';
   try {
@@ -288,8 +291,83 @@ suites.push(['tier 3 — digital input', `
   ok('held goes dark', !lit());
 `]);
 
+suites.push(['tier 1 — adaptive tutor escalation', `
+  function logText(){ return el('#log').textContent; }
+  function hints(){ return all('.log-line.hint'); }
+  function buildReversed(){
+    click(el('#btn-clear'));
+    place('wire','SRC+','TP1'); click(hit('SRC-')); click(hit('TN1'));
+    click(hit('TP7')); click(hit('E7'));
+    place('resistor','A7','A11'); place('led','A15','A11'); place('wire','E15','TN15');
+  }
+
+  ok('tutor came up online', /ONLINE/.test(el('#term-state-text').textContent),
+     el('#term-state-text').textContent);
+
+  buildReversed();
+  power();
+  ok('attempt 1 reversed', el('#tr-last').textContent === 'reversed_polarity',
+     el('#tr-last').textContent);
+  ok('attempt 1 asks for no hint', window.__calls.length === 0, ''+window.__calls.length);
+  ok('attempt 1 renders no hint line', hints().length === 0);
+
+  power(); power();
+  ok('attempt 2 counted', el('#tr-attempts').textContent === '02', el('#tr-attempts').textContent);
+  ok('attempt 2 requests a hint', window.__calls.length === 1, ''+window.__calls.length);
+  ok('escalates to level 2', window.__calls[0].level === 2, JSON.stringify(window.__calls[0].level));
+  ok('sends the fault code', window.__calls[0].code === 'reversed_polarity');
+  ok('sends tier and challenge',
+     window.__calls[0].tier === 1 && window.__calls[0].challenge === 'T1-A');
+  ok('sends the instrument readings', (window.__calls[0].readings || []).length > 0);
+  ok('hints counter moved', el('#tr-hints').textContent === '01', el('#tr-hints').textContent);
+  await tick(30);
+  ok('hint rendered in the log', /STUB HINT 2/.test(logText()), logText().slice(-90));
+  ok('hint line stops showing as pending', !el('.log-line.hint.pending'));
+  ok('trace exposes the hint text', CC.session.trace().hints.length === 1);
+
+  power(); power(); await tick(30);
+  ok('escalates to level 3', window.__calls[1].level === 3, JSON.stringify(window.__calls[1].level));
+  ok('passes prior hints for de-duplication',
+     (window.__calls[1].previousHints || []).length === 1);
+
+  power(); power(); await tick(30);
+  ok('escalates to level 4', window.__calls[2].level === 4);
+  power(); power(); await tick(30);
+  ok('level 4 is the ceiling', window.__calls[3].level === 4);
+
+  ok('four hints logged', hints().length === 4, ''+hints().length);
+
+  // a different fault type on its first appearance stays silent
+  click(el('#btn-next'));
+  var n = window.__calls.length;
+  click(el('#btn-clear'));
+  power(); await tick(30);
+  ok('new challenge resets to silent', window.__calls.length === n, ''+(window.__calls.length-n));
+  ok('hint history cleared', CC.session.trace().hints.length === 0);
+`, `
+  window.__calls = [];
+  window.CC_TUTOR_BASE = '/stub';
+  var realFetch = window.fetch;
+  window.fetch = function (url, opts) {
+    if (String(url).indexOf('/stub/health') === 0) {
+      return Promise.resolve(new Response(
+        JSON.stringify({ ok: true, model: 'stub-model', keyLoaded: true }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    }
+    if (String(url).indexOf('/stub/hint') === 0) {
+      var body = JSON.parse(opts.body);
+      window.__calls.push(body);
+      return Promise.resolve(new Response(
+        JSON.stringify({ hint: 'STUB HINT ' + body.level, model: 'stub-model' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    }
+    return realFetch.apply(window, arguments);
+  };
+`]);
+
+
 let ok = 0, bad = 0;
-suites.forEach(([label, body]) => { const [p, f] = run(label, body); ok += p; bad += f; });
+suites.forEach(([label, body, pre]) => { const [p, f] = run(label, body, pre); ok += p; bad += f; });
 if (!KEEP) fs.rmSync(TMP, { recursive: true, force: true });
 console.log('\n' + ok + ' passed, ' + bad + ' failed\n');
 process.exit(bad ? 1 : 0);

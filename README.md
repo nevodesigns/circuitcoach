@@ -4,7 +4,7 @@ Browser-based embedded systems learning simulator for the 2026 IEEE Metaverse
 Grand Challenge (Advanced Learning). Build circuits on a virtual breadboard; an
 adaptive tutor watches the specific mistakes you make.
 
-**Current state: all three tiers, deterministic, no AI.** See
+**Current state: all three tiers plus a working AI tutor.** See
 [circuitcoach_project_spec.md](circuitcoach_project_spec.md) for the full brief.
 
 ## Running it
@@ -147,11 +147,11 @@ CC.session.trace()
 //   secondsOnTask: 74 }
 ```
 
-**No hints anywhere yet, by design.** The log speaks in instrument voice —
+**The simulator's own output never gives hints.** It speaks in instrument voice —
 "CONTINUITY: OPEN", "V_LED = −5.00 V · I = 0.00 mA", "I = 31.82 mA against a
 20 mA rating (159%)" — never "try a bigger resistor". Those are measurements a
-learner would get from a real bench, not tutoring. Per spec §4 the first wrong
-attempt gets visual feedback only; hint generation attaches to this trace next.
+learner would get from a real bench. Tutoring is strictly the tutor's job, it
+arrives on its own log line, and per spec §4 the first wrong attempt gets none.
 
 ## Layout
 
@@ -164,13 +164,18 @@ js/challenges.js    variant definitions per tier
 js/app.js           placement, power cycle, serial log, session trace
 tests/engine.js     solver tests for all three tiers (node, no deps)
 tests/ui.js         browser tests driving the real DOM in headless Chrome
+tests/live-hint.js  end to end check against a live proxy and real Gemini call
+server/app.py       Flask hint proxy, loads the key from .env
+requirements.txt    Flask, python-dotenv
 ```
 
 ## Tests
 
 ```
 node tests/engine.js     86 assertions, pure logic, no browser
-node tests/ui.js         90 assertions, real clicks in headless Chrome
+node tests/ui.js        111 assertions, real clicks in headless Chrome
+node tests/live-hint.js  end to end against a running proxy and a real
+                         Gemini call, so it spends quota and is separate
 ```
 
 `tests/ui.js` finds Chrome on the usual paths; override with `CHROME=/path/to/chrome`.
@@ -204,9 +209,51 @@ Device parameters are per challenge (`led: { vf, imax, label, tint }`), falling
 back to the Tier 1 red LED when unstated, so adding a variant with a different
 emitter is a data change rather than a code change.
 
+## The adaptive tutor
+
+The escalation decision is deterministic in the browser, per spec §4; the model
+is used only to word the hint. `hintLevel()` reads the fault trace:
+
+| Faults on this challenge | Behaviour |
+|---|---|
+| 1 | Visual feedback only, no hint |
+| 2, same fault code | Level 2 — Socratic question, does not state the fix |
+| 2, a different code | Silent again: a new fault type gets one free attempt |
+| 3 | Level 3 — names the component, terminal or value |
+| 4+ | Level 4 — states the fix plus one line of why |
+
+Hints render in the tutor log in body type against an amber rule, so they read
+as the one place the panel speaks in sentences rather than measurements.
+
+### Backend
+
+`server/app.py` is a small Flask proxy. The key never reaches the browser.
+
+```
+pip install -r requirements.txt      # Flask, python-dotenv
+echo "GEMINI_API_KEY=your-key" > .env
+python server/app.py                 # http://127.0.0.1:5000
+```
+
+It loads `.env` with `python-dotenv`, exposes `POST /api/hint` and
+`GET /api/health`, and also serves the static site so the page and the API share
+an origin. The front end probes `/api/health` on boot and flips the panel header
+to ONLINE with the model name; with no backend running it stays OFFLINE and the
+simulator works exactly as before, so nothing depends on the network.
+
+`CC_TUTOR_BASE` overrides endpoint discovery: a string pins it, `null` disables
+the tutor. The test suite sets `null` so it never spends API quota.
+
+**Model selection is a fallback chain, not one name.** Gemini's ListModels
+advertises models a given key cannot actually call: `gemini-2.5-flash` returns
+404 "no longer available to new users" on a new free-tier key, and most others
+return 429. The proxy tries `gemini-flash-latest` first and falls through.
+`GEMINI_MODEL` pins one if you'd rather. These are thinking models and reasoning
+tokens count against `maxOutputTokens`, so the cap is 2048; at 400 the thinking
+consumed the budget and hints arrived truncated mid-sentence.
+
 ## Not built yet
 
-The Flask LLM proxy and hint generation — the only things left. All three tiers
-now feed one trace through `CC.session.trace()`, and every fault a learner can
-reach is a stable code in the vocabulary above, so the hint engine attaches to
-that surface rather than replacing anything.
+Spec §4's later rungs: flagging a concept for reinforcement after a level 4 hint,
+inserting a bonus challenge before advancing, and the confidence indicator for
+fast clean runs.

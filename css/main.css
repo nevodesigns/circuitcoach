@@ -689,6 +689,24 @@ button.tier:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
 
 .log-line.sys .log-msg { color: var(--silk); }
 .log-line.dim .log-msg { color: #5C6B64; }
+
+/* tutor hints: the one place the log speaks in sentences, not readings */
+.log-line.hint .log-tag { color: var(--amber); }
+.log-line.hint .log-msg {
+  font-family: var(--body);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--silk);
+  border-left: 2px solid var(--amber);
+  padding-left: 9px;
+}
+.log-line.hint.pending .log-msg {
+  color: var(--solder);
+  font-style: italic;
+  border-left-color: var(--edge);
+}
+.term-state.online { color: var(--amber); }
+.term-state.online .dotlamp { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
 .log-line.ok .log-tag, .log-line.ok .log-msg { color: var(--amber); }
 .log-line.ok-sub .log-msg { color: #C7A468; }
 .log-line.err .log-tag, .log-line.err .log-msg { color: var(--brick); }

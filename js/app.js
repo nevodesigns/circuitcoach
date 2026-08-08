@@ -35,6 +35,7 @@
     /* session trace — the tutor's input surface */
     attempts: 0,
     hintsRequested: 0,
+    hints: [],
     faults: [],
     startedAt: Date.now(),
     focusHole: 'A1',
@@ -257,12 +258,111 @@
     line.querySelector('.log-msg').textContent = text;
     el.log.appendChild(line);
     el.log.scrollTop = el.log.scrollHeight;
+    return line;
+  }
+
+  function relog(line, text) {
+    if (!line) return;
+    line.querySelector('.log-msg').textContent = text;
+    el.log.scrollTop = el.log.scrollHeight;
   }
 
   function logRule() {
     var d = document.createElement('div');
     d.className = 'log-rule';
     el.log.appendChild(d);
+  }
+
+  /* ---- adaptive tutor -------------------------------------------------- */
+
+  /* The decision is deterministic here, per spec §4; the backend only words
+     the hint. Attempt 1 wrong is visual feedback only, and a brand new fault
+     type also gets one silent attempt before the tutor speaks. */
+  function hintLevel() {
+    var f = state.faults;
+    if (f.length < 2) return 0;
+    if (f.length === 2 && f[1].code !== f[0].code) return 0;
+    return Math.min(4, f.length);
+  }
+
+  var tutor = { base: null, model: null, probing: false, seq: 0 };
+
+  function setTutorState(text, online) {
+    el.tutorState.textContent = text;
+    el.tutorState.parentNode.classList.toggle('online', !!online);
+  }
+
+  /* CC_TUTOR_BASE overrides discovery: a string pins the endpoint, null
+     disables the tutor outright. Tests use it to stay off the real API. */
+  function tutorProbe() {
+    var forced = global.CC_TUTOR_BASE;
+    if (forced === null) { setTutorState('OFFLINE · DIAGNOSTIC', false); return; }
+
+    var bases = typeof forced === 'string' ? [forced] : [];
+    if (!bases.length) {
+      if (location.protocol.indexOf('http') === 0) bases.push('/api');
+      bases.push('http://127.0.0.1:5000/api');
+    }
+
+    (function tryNext(i) {
+      if (i >= bases.length) {
+        setTutorState('OFFLINE · DIAGNOSTIC', false);
+        return;
+      }
+      fetch(bases[i] + '/health', { method: 'GET' })
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+        .then(function (d) {
+          tutor.base = bases[i];
+          tutor.model = d.model;
+          setTutorState('ONLINE · ' + (d.model || 'LLM').toUpperCase(), true);
+          log('SYS', 'adaptive tutor ONLINE · ' + d.model, 'sys');
+        })
+        .catch(function () { tryNext(i + 1); });
+    })(0);
+  }
+
+  function requestHint(res, level) {
+    if (!tutor.base) {
+      log('SYS', 'tutor offline · hint level ' + level + ' withheld', 'dim');
+      return;
+    }
+    var ch = state.challenge;
+    state.hintsRequested++;
+    setTrace();
+
+    var token = ++tutor.seq;
+    var line = log('HINT', 'requesting level ' + level + ' hint...', 'hint pending');
+
+    fetch(tutor.base + '/hint', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tier: ch.tier,
+        challenge: ch.id,
+        code: res.code,
+        attempts: state.attempts,
+        level: level,
+        readings: res.lines || [],
+        previousHints: state.hints
+      })
+    })
+      .then(function (r) {
+        return r.json().then(function (d) {
+          return r.ok ? d : Promise.reject(d.error || ('HTTP ' + r.status));
+        });
+      })
+      .then(function (d) {
+        if (token !== tutor.seq) return; /* superseded by a newer attempt */
+        state.hints.push(d.hint);
+        line.classList.remove('pending');
+        relog(line, d.hint);
+      })
+      .catch(function (err) {
+        if (token !== tutor.seq) return;
+        line.classList.remove('pending');
+        line.classList.add('err-sub');
+        relog(line, 'hint unavailable: ' + err);
+      });
   }
 
   /* ---- readout / trace ------------------------------------------------ */
@@ -693,7 +793,11 @@
       el.verdict.className = 'verdict bad';
       el.verdict.textContent = res.headline;
       setStatus(res.headline + (res.litLed ? ' — out of spec.' : ' — LED stays dark.'), 'bad');
-      if (isAttempt) shake();
+      if (isAttempt) {
+        shake();
+        var level = hintLevel();
+        if (level) requestHint(res, level);
+      }
     }
 
     setReadout(res.metrics || { vcc: 0, current: 0, vled: 0, vres: 0, ohms: 0, power: 0 }, true);
@@ -735,6 +839,7 @@
       state.attempts = 0;
       state.faults = [];
       state.hintsRequested = 0;
+      state.hints = [];
     }
     state.startedAt = Date.now();
     state.undo = [];
@@ -895,6 +1000,7 @@
     el.dots = $('ch-dots');
     el.tierRail = $('tier-rail');
     el.rvals = $('rvals');
+    el.tutorState = $('term-state-text');
     el.stockBlock = $('stock-block');
     el.logicBlock = $('logic-block');
     el.logicRow = $('logic-row');
@@ -969,6 +1075,7 @@
     document.addEventListener('keydown', onKey);
 
     loadChallenge(0, 0);
+    tutorProbe();
     setInterval(tickClock, 1000);
 
     /* one tab stop into the grid, arrows move from there */
@@ -985,6 +1092,7 @@
         challenge: state.challenge ? state.challenge.id : null,
         attempts: state.attempts,
         hintsRequested: state.hintsRequested,
+        hints: state.hints.slice(),
         faults: state.faults.slice(),
         secondsOnTask: Math.floor((Date.now() - state.startedAt) / 1000)
       };
