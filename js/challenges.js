@@ -1,4 +1,4 @@
-/* challenges.js — challenge variants per tier.
+/* challenges.js: challenge variants per tier.
    Three variants each, so the adaptive engine has somewhere to go: repeat,
    drop to the guided rebuild, or push the harder one. */
 (function (global) {
@@ -16,7 +16,7 @@
       name: 'Light it up',
       supply: 5.0,
       brief: 'Build a complete loop from SRC+, through a current-limiting resistor and the LED, ' +
-        'and back to SRC−. Current enters an LED at the anode — the long leg.',
+        'and back to SRC−. Current enters an LED at the anode: the long leg.',
       bin: { led: 1, resistor: 1, wire: 8 },
       resistorOhms: 220,
       preplaced: [],
@@ -48,7 +48,7 @@
       tier: 1,
       name: 'Across the channel',
       supply: 5.0,
-      brief: 'SRC+ already feeds column 8. Finish the loop — but seat the LED across the centre ' +
+      brief: 'SRC+ already feeds column 8. Finish the loop: but seat the LED across the centre ' +
         'channel, one leg in each half, the way a real part is mounted so its legs cannot short.',
       bin: { led: 1, resistor: 1, wire: 6 },
       resistorOhms: 220,
@@ -165,7 +165,7 @@
       supply: 5.0,
       brief: 'The output side is wired: OUT drives the LED through 220 Ω, and the sketch ' +
         'holds OUT high while IN reads HIGH. Wire the input so the LED is on while the ' +
-        'button is held — and so IN sits at a defined level in both states, not just one.',
+        'button is held: and so IN sits at a defined level in both states, not just one.',
       bin: { led: 1, resistor: 2, wire: 6, button: 1 },
       resistorOhms: PULL,
       resistorNote: 'pull-up / pull-down',
@@ -179,7 +179,7 @@
       name: 'Nothing holds the pin',
       supply: 5.0,
       brief: 'Held, this board reads HIGH and the LED comes on, so it looks finished. ' +
-        'Released, the meter will not settle. Same condition as before — LED on while ' +
+        'Released, the meter will not settle. Same condition as before: LED on while ' +
         'held. Find what the pin is missing.',
       bin: { led: 1, resistor: 2, wire: 6, button: 1 },
       resistorOhms: PULL,
@@ -194,7 +194,7 @@
       name: 'On while released',
       supply: 5.0,
       brief: 'Same board, opposite requirement: the LED must be on while the button is ' +
-        'RELEASED and dark while it is held. The sketch is unchanged — OUT follows IN. ' +
+        'RELEASED and dark while it is held. The sketch is unchanged: OUT follows IN. ' +
         'Fitted here is the input network from the first build.',
       bin: { led: 1, resistor: 2, wire: 6, button: 1 },
       resistorOhms: PULL,

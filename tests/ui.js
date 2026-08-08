@@ -82,7 +82,7 @@ function run(label, body, preamble) {
 
   const m = /<body[^>]*data-test="([^"]*)"/s.exec(dom);
   console.log('\n== ' + label + ' ' + '='.repeat(Math.max(0, 60 - label.length)));
-  if (!m) { console.log('  FAIL — page never reported (boot threw?)'); return [0, 1]; }
+  if (!m) { console.log('  FAIL: page never reported (boot threw?)'); return [0, 1]; }
   const results = m[1].split('|').map(s => s.trim()
     .replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&').replace(/&quot;/g, '"'));
   const bad = results.filter(r => !r.startsWith('PASS'));
@@ -96,7 +96,7 @@ fs.mkdirSync(TMP, { recursive: true });
 
 const suites = [];
 
-suites.push(['tier 1 — build, edit, power', `
+suites.push(['tier 1: build, edit, power', `
   place('wire','SRC+','TP1');
   var before = nCmp();
   tool('remove'); click(hit('TP1'));
@@ -156,7 +156,7 @@ suites.push(['tier 1 — build, edit, power', `
   ok('tier 1 hides button part', gone('#tool-button'));
 `]);
 
-suites.push(['tier 2 — resistor sizing', `
+suites.push(['tier 2: resistor sizing', `
   tier(1);
   ok('loaded T2-A', el('#ch-id').textContent === 'T2-A', el('#ch-id').textContent);
   ok('spec shows Vf 1.80', el('#sp-vf').textContent === '1.80 V', el('#sp-vf').textContent);
@@ -212,7 +212,7 @@ suites.push(['tier 2 — resistor sizing', `
   ok('100 Ω passes T2-C', el('#verdict').classList.contains('good'));
 `]);
 
-suites.push(['tier 3 — digital input', `
+suites.push(['tier 3: digital input', `
   tier(2);
   ok('loaded T3-A', el('#ch-id').textContent === 'T3-A', el('#ch-id').textContent);
   ok('logic module visible', !gone('#mcu-module'));
@@ -291,7 +291,7 @@ suites.push(['tier 3 — digital input', `
   ok('held goes dark', !lit());
 `]);
 
-suites.push(['tier 1 — adaptive tutor escalation', `
+suites.push(['tier 1: adaptive tutor escalation', `
   function logText(){ return el('#log').textContent; }
   function hints(){ return all('.log-line.hint'); }
   function buildReversed(){

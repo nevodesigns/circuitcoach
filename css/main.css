@@ -1,4 +1,4 @@
-/* CircuitCoach — palette and type per spec §5.
+/* CircuitCoach: palette and type per spec §5.
    PCB green ground, copper accents, monospace for every readout. */
 
 :root {
@@ -364,7 +364,7 @@ button.tier:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px
   padding: 1px 5px;
 }
 
-/* E12 stock strip — the drawer you pick a value out of */
+/* E12 stock strip: the drawer you pick a value out of */
 .rvals { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
 .rval {
   padding: 8px 2px;

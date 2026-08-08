@@ -1,4 +1,4 @@
-/* board.js — breadboard geometry + static SVG rendering.
+/* board.js: breadboard geometry + static SVG rendering.
    Holes are addressed like a real board: A1..J24 on the terminal strips,
    TP/TN/BP/BN on the four power rails, SRC+/SRC- on the bench supply. */
 (function (global) {

@@ -1,4 +1,4 @@
-/* circuit.js — netlist extraction, path search, and deterministic fault
+/* circuit.js: netlist extraction, path search, and deterministic fault
    classification. No AI here and none needed: every Tier 1 verdict is a
    pure function of the board state. */
 (function (global) {
@@ -79,8 +79,8 @@
   }
 
   /* A button is a switch, not an element: closed it is bare copper, open it is
-     nothing at all. Folding it into the nets keeps every downstream check —
-     shorts, path search, logic levels — working without special cases. */
+     nothing at all. Folding it into the nets keeps every downstream check
+     working without special cases: shorts, path search, logic levels. */
   function buildNets(components, pressed) {
     var uf = baseNets();
     components.forEach(function (c) {
@@ -244,7 +244,7 @@
 
     if (nPlus === nMinus) {
       return result(ERR.SHORT, {
-        headline: 'BUS FAULT — HARD SHORT',
+        headline: 'BUS FAULT: HARD SHORT',
         lines: [
           srcLabel + ' and ' + sinkLabel + ' share one node with no series impedance.',
           'Supply current limit tripped. Rail collapsed to 0.00 V.'
@@ -357,7 +357,7 @@
     if (!pathHas(chosen, 'resistor')) {
       var iFault = (vcc - dev.vf) / dev.rdyn;
       return result(ERR.NO_LIMIT, {
-        headline: 'OVERCURRENT — EMITTER DESTROYED',
+        headline: 'OVERCURRENT: EMITTER DESTROYED',
         lines: [
           'LED sits directly across the rail with no series resistance.',
           'I ≈ ' + fmtA(iFault) + ' against a ' + rated + ' rating (' +
@@ -390,8 +390,8 @@
     if (drive > 1.001) {
       var destroyed = drive > 2;
       return result(ERR.NO_LIMIT, {
-        headline: destroyed ? 'OVERCURRENT — EMITTER DESTROYED'
-          : 'OVERCURRENT — OUTSIDE SAFE OPERATING AREA',
+        headline: destroyed ? 'OVERCURRENT: EMITTER DESTROYED'
+          : 'OVERCURRENT: OUTSIDE SAFE OPERATING AREA',
         lines: [
           'R_series = ' + r + ' Ω · V_R = ' + metrics.vres.toFixed(2) + ' V',
           'I = ' + fmtA(current) + ' against a ' + rated + ' rating (' + pct(drive) + ').',
@@ -407,7 +407,7 @@
 
     if (rules.drive && drive < rules.drive.min * 0.999) {
       return result(ERR.UNDER_DRIVEN, {
-        headline: 'UNDER-DRIVEN — BELOW TARGET BAND',
+        headline: 'UNDER-DRIVEN: BELOW TARGET BAND',
         lines: [
           'R_series = ' + r + ' Ω · V_R = ' + metrics.vres.toFixed(2) + ' V',
           'I = ' + fmtA(current) + ' against a ' + rated + ' rating (' + pct(drive) + ').',
@@ -456,7 +456,7 @@
 
   /* Lowest resistance from one net to another across resistors only. Wires and
      closed buttons already collapsed into nets, so they cost nothing. An LED is
-     deliberately not a path here — a diode does not define a logic level. */
+     deliberately not a path here: a diode does not define a logic level. */
   function resistanceTo(uf, resistors, fromNet, toNet) {
     if (fromNet === toNet) return 0;
     var dist = Object.create(null);
@@ -534,7 +534,7 @@
       var uf = buildNets(components, states[i].pressed);
       if (uf.find('SRC+') === uf.find('SRC-')) {
         return result(ERR.SHORT, {
-          headline: 'BUS FAULT — HARD SHORT',
+          headline: 'BUS FAULT: HARD SHORT',
           lines: [
             'With the button ' + states[i].word + ', SRC+ and SRC− share one node.',
             'Supply current limit tripped. Rail collapsed to 0.00 V.'
@@ -602,7 +602,7 @@
       return {
         ok: true,
         code: 'ok',
-        headline: 'LOGIC OK — LED FOLLOWS INPUT',
+        headline: 'LOGIC OK: LED FOLLOWS INPUT',
         lines: [
           'IN = ' + lvl.held.level + ' held · ' + lvl.released.level + ' released.',
           'OUT drives on HIGH · LED lights while ' + (onWhenHeld ? 'held' : 'released') + '.',

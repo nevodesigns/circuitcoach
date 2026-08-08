@@ -1,4 +1,4 @@
-/* app.js — the shell: parts bin, placement, power cycle, serial log.
+/* app.js: the shell: parts bin, placement, power cycle, serial log.
    Session state (attempts, fault history, time on task) is tracked here
    already so the adaptive tutor can read it without a rewrite later. */
 (function (global) {
@@ -32,7 +32,7 @@
     solved: false,
     result: null,
     damaged: {},
-    /* session trace — the tutor's input surface */
+    /* session trace: the tutor's input surface */
     attempts: 0,
     hintsRequested: 0,
     hints: [],
@@ -133,7 +133,7 @@
     }
     var pa = board.pos(c.a), pk = board.pos(c.b);
     /* body sits off-centre toward the cathode, so the anode leg reads as the
-       long leg — the same cue a learner uses on a real LED */
+       long leg: the same cue a learner uses on a real LED */
     var bx = pa.x + (pk.x - pa.x) * 0.62;
     var by = pa.y + (pk.y - pa.y) * 0.62;
     var deg = Math.atan2(pa.y - pk.y, pa.x - pk.x) * 180 / Math.PI;
@@ -200,7 +200,7 @@
     var res = state.result;
     var faulted = {};
     if (state.energised && res && res.focus) res.focus.forEach(function (id) { faulted[id] = true; });
-    /* an over-driven LED still emits — it just does so out of spec */
+    /* an over-driven LED still emits: it just does so out of spec */
     var litId = state.energised && res ? res.litLed : null;
     var drive = res && res.metrics ? (res.metrics.drive || 0) : 0;
 
@@ -462,7 +462,7 @@
     }).join('');
   }
 
-  /* Picking a value with one already seated swaps it in place — the bench
+  /* Picking a value with one already seated swaps it in place: the bench
      equivalent of pulling the part and dropping another into the same holes. */
   function selectResistor(ohms) {
     state.resistorValue = ohms;
@@ -570,8 +570,8 @@
   }
 
   function idleStatus() {
-    if (state.tool === 'remove') setStatus('REMOVE armed — click a part or one of its holes.');
-    else if (state.tool) setStatus(toolName(state.tool) + ' — ' + TOOL_HINT[state.tool][0]);
+    if (state.tool === 'remove') setStatus('REMOVE armed: click a part or one of its holes.');
+    else if (state.tool) setStatus(toolName(state.tool) + ': ' + TOOL_HINT[state.tool][0]);
     else setStatus('Pick a part, or hover a hole to probe the node. Click a seated LED to flip it.');
   }
 
@@ -579,7 +579,7 @@
     if (state.tool === tool) tool = null;
     if (tool && tool !== 'remove' && remaining(tool) <= 0) return;
     if (tool === 'resistor' && state.challenge.resistorChoices && state.resistorValue == null) {
-      setStatus('RESISTOR — pick a value from stock first.', 'bad');
+      setStatus('RESISTOR: pick a value from stock first.', 'bad');
       return;
     }
     state.tool = tool;
@@ -646,7 +646,7 @@
     snapshot();
     var t = c.a; c.a = c.b; c.b = t;
     deEnergise();
-    log('BLD', 'LED reversed — anode now ' + board.label(c.a));
+    log('BLD', 'LED reversed: anode now ' + board.label(c.a));
     afterEdit();
   }
 
@@ -662,14 +662,14 @@
     }
 
     if (!canSeat(state.tool, holeId)) {
-      setStatus('A ' + state.tool + ' leg cannot sit on a terminal post — use a jumper.', 'bad');
+      setStatus('A ' + state.tool + ' leg cannot sit on a terminal post: use a jumper.', 'bad');
       return;
     }
 
     if (!state.pending) {
       state.pending = { tool: state.tool, hole: holeId };
       renderGhost(null);
-      setStatus(toolName(state.tool) + ' — ' + TOOL_HINT[state.tool][1] +
+      setStatus(toolName(state.tool) + ': ' + TOOL_HINT[state.tool][1] +
         ' · first leg at ' + board.label(holeId));
       return;
     }
@@ -746,7 +746,7 @@
   }
 
   /* Re-read the board under power. Toggling the button re-reads without
-     counting a fresh attempt — it is one build being probed, not two. */
+     counting a fresh attempt: it is one build being probed, not two. */
   function evaluate(isAttempt) {
     var res = circuit.analyze(state.components, state.challenge,
       { pressed: state.buttonPressed });
@@ -776,7 +776,7 @@
         log('SYS', 'challenge ' + state.challenge.id + ' complete', 'sys');
       }
       el.verdict.className = 'verdict good';
-      el.verdict.textContent = (isLogic() ? 'LOGIC VERIFIED — ' : 'LED EMITTING — ') +
+      el.verdict.textContent = (isLogic() ? 'LOGIC VERIFIED: ' : 'LED EMITTING: ') +
         state.challenge.id + ' COMPLETE';
       el.next.hidden = false;
       el.next.textContent = nextLabel();
@@ -792,7 +792,7 @@
       }
       el.verdict.className = 'verdict bad';
       el.verdict.textContent = res.headline;
-      setStatus(res.headline + (res.litLed ? ' — out of spec.' : ' — LED stays dark.'), 'bad');
+      setStatus(res.headline + (res.litLed ? ', out of spec.' : ', LED stays dark.'), 'bad');
       if (isAttempt) {
         shake();
         var level = hintLevel();
@@ -820,7 +820,7 @@
     state.device = circuit.deviceOf(ch);
     state.wireColour = 0;
     state.components = ch.preplaced.map(function (p) {
-      /* a typo'd hole would silently open the loop — surface it instead */
+      /* a typo'd hole would silently open the loop: surface it instead */
       [p.a, p.b].forEach(function (h) {
         if (!board.HOLES[h]) console.error(ch.id + ': unknown hole "' + h + '"');
       });
@@ -846,7 +846,7 @@
 
     /* With a stock strip, start on whatever is already fitted so the strip
        reflects the board, and leave it unset otherwise rather than defaulting
-       to a value — a pre-selected choice would be seeding an answer. Without a
+       to a value: a pre-selected choice would be seeding an answer. Without a
        strip the challenge names the part outright; a resistor already on the
        board is scenery (Tier 3's limiter), not the one being placed. */
     var seated = state.components.filter(function (c) { return c.type === 'resistor'; })[0];
@@ -888,7 +888,7 @@
       log('SYS', 'target band ' + (ch.rules.drive.min * 100).toFixed(0) +
         '–100% of rated drive · stock ' + ch.resistorChoices.join('/') + ' Ω', 'sys');
     }
-    log('SYS', 'adaptive tutor OFFLINE — diagnostic instrumentation only', 'dim');
+    log('SYS', 'adaptive tutor OFFLINE: diagnostic instrumentation only', 'dim');
 
     setReadout({ vcc: 0, current: 0, vled: 0, vres: 0, ohms: 0, power: 0 }, false);
     setTrace();
@@ -917,7 +917,7 @@
     }
     var nt = nextTierIndex();
     if (nt >= 0) { loadChallenge(nt, 0); return; }
-    log('SYS', 'tier ' + tierAt(state.tierIndex).tier + ' cleared — tier 3 not built yet', 'sys');
+    log('SYS', 'tier ' + tierAt(state.tierIndex).tier + ' cleared: tier 3 not built yet', 'sys');
     el.verdict.className = 'verdict good';
     el.verdict.textContent = 'ALL BUILT TIERS CLEARED';
     el.next.hidden = true;
