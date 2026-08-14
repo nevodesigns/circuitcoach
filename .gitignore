@@ -7,3 +7,15 @@ tests/.tmp/
 tests/.tmp-live/
 .DS_Store
 .venv/
+
+# Submission media. These are large binaries that would sit in git history for
+# good and ship on every clone. GitHub also hard rejects anything over 100 MB,
+# and the demo cut is well past that. The demo streams from Drive on the site
+# instead, and the deck is published as a watermarked PDF under docs/.
+*.mp4
+*.mov
+*.ogg
+*.wav
+*.m4a
+*.pptx
+*.key
